@@ -11,8 +11,10 @@ jobs:
   validate:
     runs-on: ubuntu-latest
     steps:
-      - name: دریافت مخزن
+      - name: دریافت آخرین نسخه شاخه اصلی
         uses: actions/checkout@v4
+        with:
+          ref: main
       - name: بررسی نحو Bash
         run: bash -n gre.sh tests/test-gre.sh
       - name: اجرای آزمون‌ها
