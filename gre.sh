@@ -6,6 +6,7 @@ APP="GRE 2027"
 TUN="gre2027"
 STATE_DIR="/etc/gre-2027"
 STATE="$STATE_DIR/state"
+RULES_FILE="$STATE_DIR/rules"
 SYSCTL="/etc/sysctl.d/99-gre-2027.conf"
 IRAN_IP="10.200.0.2"
 FOREIGN_IP="10.200.0.1"
@@ -42,7 +43,10 @@ wan_for(){
 }
 rule(){
   local table="$1"; shift
-  iptables -w -t "$table" -C "$@" >/dev/null 2>&1 || iptables -w -t "$table" -I "$@"
+  if ! iptables -w -t "$table" -C "$@" >/dev/null 2>&1; then
+    iptables -w -t "$table" -I "$@"
+    echo "$table|$*" >> "$RULES_FILE"
+  fi
 }
 unrule(){
   local table="$1"; shift
@@ -121,6 +125,9 @@ install(){
   warn "مسیر پیش‌فرض تغییر نمی‌کند و هیچ قانون موجودی پاک نمی‌شود."
   read -r -p "برای اعمال تنظیمات عبارت YES را وارد کنید: " confirm
   [[ "$confirm" == YES ]] || die "عملیات لغو شد."
+  install -d -m 700 "$STATE_DIR"
+  touch "$RULES_FILE"
+  chmod 600 "$RULES_FILE"
   setup_tunnel
   if [[ "$ROLE" == 1 ]]; then setup_iran; else setup_foreign; fi
   save_state
@@ -140,20 +147,16 @@ remove(){
   warn "فقط قوانین ثبت‌شده GRE 2027 حذف می‌شوند."
   read -r -p "برای تأیید عبارت DELETE را وارد کنید: " confirm
   [[ "$confirm" == DELETE ]] || die "حذف لغو شد."
-  unrule filter INPUT -i "$WAN_IF" -s "$REMOTE_PUBLIC_IP" -p 47 -j ACCEPT
-  if [[ "$ROLE" == 1 ]]; then
-    unrule nat PREROUTING -i "$WAN_IF" -p tcp '!' --dport "$SSH_PORT" -j DNAT --to-destination "$REMOTE_TUN_IP"
-    unrule nat PREROUTING -i "$WAN_IF" -p udp -j DNAT --to-destination "$REMOTE_TUN_IP"
-    unrule nat POSTROUTING -o "$TUN" -d "$REMOTE_TUN_IP" -j MASQUERADE
-    unrule filter FORWARD -i "$WAN_IF" -o "$TUN" -d "$REMOTE_TUN_IP" -j ACCEPT
-    unrule filter FORWARD -i "$TUN" -o "$WAN_IF" -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
-  else
-    unrule filter FORWARD -i "$TUN" -o "$WAN_IF" -s "$REMOTE_TUN_IP" -j ACCEPT
-    unrule filter FORWARD -i "$WAN_IF" -o "$TUN" -d "$REMOTE_TUN_IP" -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
-    unrule nat POSTROUTING -s "$NET" -o "$WAN_IF" -j MASQUERADE
+  if [[ -f "$RULES_FILE" ]]; then
+    while IFS='|' read -r table args; do
+      [[ -n "$table" && -n "$args" ]] || continue
+      local -a rule_args=()
+      IFS=' ' read -r -a rule_args <<< "$args"
+      iptables -w -t "$table" -D "${rule_args[@]}" 2>/dev/null || true
+    done < "$RULES_FILE"
   fi
   ip tunnel del "$TUN" 2>/dev/null || true
-  rm -f "$STATE" "$SYSCTL"
+  rm -f "$STATE" "$RULES_FILE" "$SYSCTL"
   rmdir "$STATE_DIR" 2>/dev/null || true
   warn "فایل sysctl پروژه حذف شد؛ اگر forwarding قبلاً فعال بوده، مقدار قبلی را بازیابی کنید."
   ok "تنظیمات GRE 2027 حذف شد."
