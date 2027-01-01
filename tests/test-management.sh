@@ -37,7 +37,7 @@ SYSCTL_FILE=$T/sysctl; UNIT=$T/unit; BIN=$T/bin; LOCK=$T/lock
 root(){ :; }
 need(){ :; }
 load_state(){ source "$STATE"; }
-wan_for(){ if [[ $1 == 10.200.0.2 ]]; then echo "$TUN"; else echo eth0; fi; }
+wan_for(){ if [[ $1 == "$REMOTE_TUN_IP" ]]; then echo "$TUN"; else echo eth0; fi; }
 has_ipv4(){ :; }
 has_tunnel_address(){ :; }
 tunnel_route_free(){ :; }
@@ -46,7 +46,7 @@ sshd(){ :; }
 ip(){
   local IFS=' '
   case "$*" in
-    'tunnel show gre2027') echo 'gre2027: gre/ip remote 198.51.100.20 local 192.0.2.10 ttl 255';;
+    'tunnel show gre2027') echo "gre2027: gre/ip remote $REMOTE_PUBLIC_IP local $LOCAL_PUBLIC_IP ttl 255";;
     'link show dev gre2027') return 0;;
     '-j link show dev gre2027') if [[ ${BAD_MTU:-0} == 0 ]]; then echo '[{"flags":["UP"],"mtu":1400}]'; else echo '[{"flags":["UP"],"mtu":1300}]'; fi;;
     *) echo "unexpected ip change: $*" >> "$T/mutations"; return 1;;
@@ -66,9 +66,12 @@ systemctl(){
     *) return 1;;
   esac
 }
+sysctl(){ echo 1; }
 ping(){ [[ ${NO_PING:-0} == 0 ]]; }
 python3(){
-  if [[ $2 == *'socket.create_connection'* ]]; then [[ ${NO_TCP:-0} == 0 ]]; else command python3 "$@"; fi
+  if [[ $2 == *'socket.SO_BINDTODEVICE'* ]]; then
+    [[ $3 == "${EXPECT_TARGET:-10.200.0.1}" && $4 == 443 && $5 == "${EXPECT_DEV:-}" && ${NO_TCP:-0} == 0 ]]
+  else command python3 "$@"; fi
 }
 mv(){
   if [[ ${BAD_SWAP:-0} == 1 && ${@: -1} == "$BIN" ]]; then return 1; fi
@@ -78,6 +81,7 @@ curl(){
   [[ ${BAD_DOWNLOAD:-0} == 0 ]] || return 1
   local last="${@: -1}"
   cp "$ROOT/gre.sh" "$last"
+  if [[ ${MARKER:-0} == 1 ]]; then sed -i '2i touch "$T/executed"' "$last"; fi
 }
 case "$1" in
   update) update_config "$ROOT/gre.sh";;
@@ -89,6 +93,8 @@ esac
 RUN
 chmod +x "$T/runner"
 run(){ bash "$T/runner" "$@"; }
+printf 'NO\n' | MARKER=1 run self-update > "$T/out" 2>&1
+[[ ! -e $T/executed ]]
 # Cancel leaves the old binary, configuration and network untouched.
 printf 'NO\n' | run update > "$T/out" 2>&1
 cmp "$T/bin" "$T/original"; [[ ! -e $T/config/previous.sh ]]
@@ -111,6 +117,11 @@ cmp "$T/bin" "$ROOT/gre.sh"; [[ ! -e $T/mutations ]]
 # Diagnostic success, ambiguous ICMP and real local/rule/TCP failures.
 run check > "$T/out" 2>&1
 grep -Fq 'check-haye mojood movafagh' "$T/out"
+grep -Fq 'service local' "$T/out"
+sed -i "s/ROLE='2'/ROLE='1'/;s/LOCAL_TUN_IP=.*/LOCAL_TUN_IP='10.200.0.2'/;s/REMOTE_TUN_IP=.*/REMOTE_TUN_IP='10.200.0.1'/;s/SSH_PORT=.*/SSH_PORT='22'/" "$T/config/state"
+EXPECT_DEV=gre2027 run check > "$T/out" 2>&1
+grep -Fq 'peer az tarighe gre2027' "$T/out"
+cp "$T/state-before" "$T/config/state"
 rc=0; NO_PING=1 run check > "$T/out" 2>&1 || rc=$?
 [[ $rc == 2 ]]
 rc=0; MISSING_RULE=1 run check > "$T/out" 2>&1 || rc=$?

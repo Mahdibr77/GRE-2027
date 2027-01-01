@@ -22,6 +22,7 @@ ip(){
   local IFS=" "
   case "$*" in
     *'link show'*) [[ -f $T/tunnel ]];;
+    'tunnel show gre2027') echo "gre2027: ${MODE:-gre/ip} remote $REMOTE_PUBLIC_IP local ${ADDR:-$LOCAL_PUBLIC_IP} ttl 255";;
     *'tunnel del'*) rm -f "$T/tunnel";;
     *) return 0;;
   esac
@@ -64,8 +65,8 @@ assert(){ grep -Fq -- "$1" "$2" || { echo "Missing: $1" >&2; cat "$2"; exit 1; }
 reset_test(){ rm -rf "$T/config" "$T/sysctl" "$T/unit" "$T/bin" "$T/tunnel" "$T/changes"; }
 # Both roles see the intended addresses; a declined install writes no config.
 printf '1\n192.0.2.10\n198.51.100.20\n\n443\n\nNO\n' | run > "$T/out" 2>&1
-assert '1: Server Kharaj' "$T/out"; assert '2: Server Iran' "$T/out"
-assert 'Server Kharaj entekhab shod' "$T/out"; assert '10.200.0.1/30' "$T/out"; assert 'MARHALE 07/07' "$T/out"
+assert '1: Server Kharej' "$T/out"; assert '2: Server Iran' "$T/out"
+assert 'Server Kharej entekhab shod' "$T/out"; assert '10.200.0.1/30' "$T/out"; assert 'MARHALE 07/07' "$T/out"
 [[ ! -e $T/config && ! -e $T/changes ]]
 printf '2\n198.51.100.20\n192.0.2.10\n\n443\n\n22\nNO\n' | run > "$T/out" 2>&1
 assert 'Server Iran entekhab shod' "$T/out"; assert '10.200.0.2/30' "$T/out"
@@ -85,6 +86,11 @@ assert 'Subnet-e 10.200.0.0/30' "$T/out"; [[ ! -e $T/config ]]
 printf '1\n192.0.2.10\n198.51.100.20\n\n00443\n\nYES\n' | run > "$T/out" 2>&1
 assert 'NASB BA MOVAFAGHIAT TAMAM SHOD' "$T/out"; assert "ROLE='2'" "$T/config/state"; assert "TCP_PORTS='443'" "$T/config/state"
 assert 'enable' "$T/changes"
+cp "$T/changes" "$T/before"
+if printf 'DELETE\n' | MODE=ipip/ip run remove > "$T/out" 2>&1; then exit 1; fi
+if printf 'DELETE\n' | ADDR=192.0.2.100 run remove > "$T/out" 2>&1; then exit 1; fi
+cmp "$T/before" "$T/changes"
+[[ -f $T/tunnel && -f $T/config/state ]]
 printf 'DELETE\n' | run remove > "$T/out" 2>&1
 [[ ! -e $T/config && ! -e $T/tunnel && ! -e $T/unit ]]
 reset_test

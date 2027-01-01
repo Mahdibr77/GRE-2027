@@ -2,7 +2,7 @@
 
 # GRE 2027
 
-**GRE Tunnel Manager · Server Kharaj ↔ Server Iran**
+**GRE Tunnel Manager · Server Kharej ↔ Server Iran**
 
 One-command installation · Guided Finglish installer · Port-scoped forwarding
 
@@ -27,7 +27,7 @@ One-command installation · Guided Finglish installer · Port-scoped forwarding
 
 ## Quick start
 
-Run this command on **Server Kharaj (foreign server)** first, then on **Server Iran**. It downloads the installer from `main` and deletes the temporary file when execution finishes.
+Run this command on **Server Kharej (foreign server)** first, then on **Server Iran**. It downloads the installer from `main` and deletes the temporary file when execution finishes.
 
 ```bash
 sudo bash -c 'set -Eeuo pipefail; f="$(mktemp)"; trap '\''rm -f "$f"'\'' EXIT; curl -fsSL https://raw.githubusercontent.com/Mahdibr77/GRE-2027/main/gre.sh -o "$f"; chmod 700 "$f"; "$f" --install'
@@ -36,9 +36,9 @@ sudo bash -c 'set -Eeuo pipefail; f="$(mktemp)"; trap '\''rm -f "$f"'\'' EXIT; c
 > [!IMPORTANT]
 > Review the public script before running it as root. Keep the VPS provider's recovery console available. The installer does not install packages or change the default route.
 
-| 1. Server Kharaj | 2. Server Iran |
+| 1. Server Kharej | 2. Server Iran |
 |---|---|
-| Select `1: Server Kharaj`. | Select `2: Server Iran`. |
+| Select `1: Server Kharej`. | Select `2: Server Iran`. |
 | Enter the foreign public IP, then the Iranian public IP. | Enter the Iranian public IP, then the foreign public IP. |
 | Enter the Xray inbound ports. | Enter the same ports and MTU. |
 | Review the summary and enter `YES`. | Specify the actual SSH port and enter `YES`. |
@@ -70,15 +70,15 @@ The installer uses **Finglish (Persian written in Latin characters)**. Each stag
 ```text
   +----------------------------------------------------------+
   |  G R E   /   2 0 2 7                                     |
-  |  Tunnel Manager  |  Kharaj <--> Iran                     |
-  |  Version: 2027.01.02.1                                   |
+  |  Tunnel Manager  |  Kharej <--> Iran                     |
+  |  Version: 2027.01.02.2                                   |
   +----------------------------------------------------------+
 
   MARHALE 01/07  [#------]  Entekhab-e noe server
   ----------------------------------------------------------
-  Aval Server Kharaj ra nasb konid, sepas Server Iran.
+  Aval Server Kharej ra nasb konid, sepas Server Iran.
 
-  1: Server Kharaj  (pishnahadi baraye shoroo)
+  1: Server Kharej  (pishnahadi baraye shoroo)
   2: Server Iran
   0: Khorooj
 
@@ -135,8 +135,8 @@ sudo apt-get update && sudo apt-get install -y iproute2 iptables python3 curl ut
     |
     | TCP/UDP inbound ports
     v
-  Server Iran                         Server Kharaj
-  Public IP Iran                      Public IP Kharaj
+  Server Iran                         Server Kharej
+  Public IP Iran                      Public IP Kharej
   10.200.0.2/30 <===== GRE ========> 10.200.0.1/30
       DNAT + SNAT                          Xray
                                            |
@@ -182,6 +182,8 @@ sudo gre-2027 --check
 ```
 
 The diagnostic is read-only: it checks service and boot activation, GRE addressing, WAN and peer routes, firewall rules, Iran IPv4 forwarding, peer ICMP and TCP ports. Iran probes the foreign tunnel endpoint; the foreign host probes its local tunnel address.
+
+Iran binds TCP probes to `gre2027`. Exit code `2` with `peer az tarighe gre2027` means the TCP connection succeeded over GRE despite unconfirmed ping. On the foreign host, `service local` only confirms local reachability.
 
 | Exit code | Meaning |
 |---|---|

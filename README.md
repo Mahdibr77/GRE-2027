@@ -44,7 +44,7 @@ sudo bash -c 'set -Eeuo pipefail; f="$(mktemp)"; trap '\''rm -f "$f"'\'' EXIT; c
 
 | ۱. سرور خارج | ۲. سرور ایران |
 |---|---|
-| گزینه `1: Server Kharaj` را انتخاب کنید. | گزینه `2: Server Iran` را انتخاب کنید. |
+| گزینه `1: Server Kharej` را انتخاب کنید. | گزینه `2: Server Iran` را انتخاب کنید. |
 | ابتدا IP خارج و سپس IP ایران را وارد کنید. | ابتدا IP ایران و سپس IP خارج را وارد کنید. |
 | پورت‌های ورودی Xray را مشخص کنید. | همان پورت‌ها و MTU را وارد کنید. |
 | خلاصه را بررسی و با `YES` تأیید کنید. | پورت واقعی SSH را مشخص و با `YES` تأیید کنید. |
@@ -86,15 +86,15 @@ sudo bash -c 'set -Eeuo pipefail; f="$(mktemp)"; trap '\''rm -f "$f"'\'' EXIT; c
 ```text
   +----------------------------------------------------------+
   |  G R E   /   2 0 2 7                                     |
-  |  Tunnel Manager  |  Kharaj <--> Iran                     |
-  |  Version: 2027.01.02.1                                   |
+  |  Tunnel Manager  |  Kharej <--> Iran                     |
+  |  Version: 2027.01.02.2                                   |
   +----------------------------------------------------------+
 
   MARHALE 01/07  [#------]  Entekhab-e noe server
   ----------------------------------------------------------
-  Aval Server Kharaj ra nasb konid, sepas Server Iran.
+  Aval Server Kharej ra nasb konid, sepas Server Iran.
 
-  1: Server Kharaj  (pishnahadi baraye shoroo)
+  1: Server Kharej  (pishnahadi baraye shoroo)
   2: Server Iran
   0: Khorooj
 
@@ -159,8 +159,8 @@ sudo apt-get update && sudo apt-get install -y iproute2 iptables python3 curl ut
     |
     | TCP/UDP inbound ports
     v
-  Server Iran                         Server Kharaj
-  Public IP Iran                      Public IP Kharaj
+  Server Iran                         Server Kharej
+  Public IP Iran                      Public IP Kharej
   10.200.0.2/30 <===== GRE ========> 10.200.0.1/30
       DNAT + SNAT                          Xray
                                            |
@@ -212,6 +212,8 @@ sudo gre-2027 --check
 <div dir="rtl">
 
 تست سلامت بدون تغییر شبکه انجام می‌شود: وضعیت سرویس و اجرای خودکار بعد از ریبوت، IP تونل، مسیرهای WAN و Peer، قوانین فایروال، IPv4 forwarding ایران، Ping داخل GRE و پورت‌های TCP بررسی می‌شوند. در سمت ایران اتصال TCP به آدرس تونل خارج، و در سمت خارج اتصال TCP به آدرس تونل محلی آزمایش می‌شود.
+
+در سرور ایران، تست TCP فقط از رابط `gre2027` انجام می‌شود. اگر کد خروج `2` است و برای پورت موردنظر پیام `peer az tarighe gre2027` می‌بینید، اتصال TCP از داخل تونل موفق بوده اما Ping تأیید نشده است. پیام `service local` روی سرور خارج فقط دسترسی محلی را نشان می‌دهد.
 
 | کد خروج | معنی |
 |---|---|
