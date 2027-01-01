@@ -37,7 +37,7 @@ pass 'SSH isolation, limited DNAT, firewall ownership and persistence'
 
 if LC_ALL=C grep -n '[^ -~]' "$S"; then fail 'non-ASCII text found in terminal script'; fi
 grep -q "step 'Entekhab-e noe server'" "$S" || fail 'guided installer steps missing'
-grep -q 'INSTALL SUMMARY' "$S" || fail 'installation summary missing'
+grep -q 'KHOLASE NASB' "$S" || fail 'installation summary missing'
 grep -q 'Server Kharaj' "$S" || fail 'Finglish role label missing'
 pass 'Finglish-only terminal UI and guided installation'
 
