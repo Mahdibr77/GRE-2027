@@ -15,7 +15,7 @@ IRAN_TUN=10.200.0.2
 FOREIGN_TUN=10.200.0.1
 MTU_DEFAULT=1400
 
-if [[ -t 1 && -z \${NO_COLOR:-} ]]; then
+if [[ -t 1 && -z ${NO_COLOR:-} ]]; then
   R=$'\033[0m'; G=$'\033[1;32m'; Y=$'\033[1;33m'; C=$'\033[1;36m'; E=$'\033[1;31m'
 else R=; G=; Y=; C=; E=; fi
 info(){ printf '%s[اطلاعات]%s %s\n' "$C" "$R" "$*"; }
@@ -25,7 +25,7 @@ die(){ printf '%s[خطا]%s %s\n' "$E" "$R" "$*" >&2; exit 1; }
 root(){ [[ $EUID -eq 0 ]] || die 'این فرمان باید با دسترسی root اجرا شود.'; }
 need(){ command -v "$1" >/dev/null 2>&1 || die "ابزار لازم موجود نیست: $1"; }
 banner(){ printf '\n  GRE 2027 | مدیریت امن تونل GRE\n  ────────────────────────────────\n\n'; }
-ask(){ local p="$1" d="\${2:-}" v; if [[ -n $d ]]; then read -r -p "$p [$d]: " v; printf '%s' "\${v:-$d}"; else read -r -p "$p: " v; printf '%s' "$v"; fi; }
+ask(){ local p="$1" d="${2:-}" v; if [[ -n $d ]]; then read -r -p "$p [$d]: " v; printf '%s' "${v:-$d}"; else read -r -p "$p: " v; printf '%s' "$v"; fi; }
 valid_ip(){ python3 -c 'import ipaddress,sys; ipaddress.IPv4Address(sys.argv[1])' "$1" >/dev/null 2>&1; }
 valid_ports(){
   local value="$1" item count=0
@@ -33,7 +33,7 @@ valid_ports(){
   [[ $value =~ ^[0-9]+(,[0-9]+)*$ ]] || return 1
   local IFS=,
   read -r -a _ports <<< "$value"
-  for item in "\${_ports[@]}"; do
+  for item in "${_ports[@]}"; do
     (( 10#$item >= 1 && 10#$item <= 65535 )) || return 1
     ((count+=1))
   done
@@ -58,8 +58,8 @@ remove_rules(){
     local -a a=()
     local IFS=' '
     read -r -a a <<< "$args"
-    while iptables -w -t "$table" -C "\${a[@]}" >/dev/null 2>&1; do
-      iptables -w -t "$table" -D "\${a[@]}" || break
+    while iptables -w -t "$table" -C "${a[@]}" >/dev/null 2>&1; do
+      iptables -w -t "$table" -D "${a[@]}" || break
     done
   done < "$RULES"
 }
@@ -204,7 +204,7 @@ EOF_UNIT
 status(){
   root; banner
   if ip link show "$TUN" >/dev/null 2>&1; then ip -details link show "$TUN"; ip -4 addr show dev "$TUN"; ip -s link show "$TUN"; else warn 'رابط GRE فعال نیست.'; fi
-  if [[ -f $STATE ]]; then load_state; info "نقش: $ROLE | TCP: \${TCP_PORTS:-ندارد} | UDP: \${UDP_PORTS:-ندارد}"; else warn 'فایل وضعیت نصب پیدا نشد.'; fi
+  if [[ -f $STATE ]]; then load_state; info "نقش: $ROLE | TCP: ${TCP_PORTS:-ندارد} | UDP: ${UDP_PORTS:-ندارد}"; else warn 'فایل وضعیت نصب پیدا نشد.'; fi
   sysctl net.ipv4.ip_forward
 }
 remove_config(){
@@ -224,7 +224,7 @@ remove_config(){
   if [[ $ROLE == 1 ]]; then info "IPv4 forwarding به مقدار قبلی ($ORIG_FORWARD) بازگشت."; fi
 }
 main(){
-  case "\${1:-}" in
+  case "${1:-}" in
     --install) install_config;;
     --apply) apply_config;;
     --status) status;;
