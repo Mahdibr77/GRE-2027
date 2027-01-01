@@ -1,177 +1,239 @@
 #!/usr/bin/env bash
-# GRE 2027 - سامانه مدیریت تونل GRE
+# GRE 2027 - SSH-safe, port-scoped GRE manager
 set -Eeuo pipefail
 IFS=$'\n\t'
-APP="GRE 2027"
-TUN="gre2027"
-STATE_DIR="/etc/gre-2027"
-STATE="$STATE_DIR/state"
-RULES_FILE="$STATE_DIR/rules"
-SYSCTL="/etc/sysctl.d/99-gre-2027.conf"
-IRAN_IP="10.200.0.2"
-FOREIGN_IP="10.200.0.1"
-NET="10.200.0.0/30"
-MTU_DEFAULT=1476
 
-if [[ -t 1 && -z "${NO_COLOR:-}" ]]; then
-  R=$'\033[0m'; B=$'\033[1;34m'; G=$'\033[1;32m'; Y=$'\033[1;33m'; C=$'\033[1;36m'; E=$'\033[1;31m'
-else R=""; B=""; G=""; Y=""; C=""; E=""; fi
+APP=GRE-2027
+TUN=gre2027
+DIR=/etc/gre-2027
+STATE=$DIR/state
+RULES=$DIR/rules
+SYSCTL_FILE=/etc/sysctl.d/99-gre-2027.conf
+UNIT=/etc/systemd/system/gre-2027.service
+BIN=/usr/local/sbin/gre-2027
+IRAN_TUN=10.200.0.2
+FOREIGN_TUN=10.200.0.1
+MTU_DEFAULT=1400
+
+if [[ -t 1 && -z ${NO_COLOR:-} ]]; then
+  R=$'\033[0m'; G=$'\033[1;32m'; Y=$'\033[1;33m'; C=$'\033[1;36m'; E=$'\033[1;31m'
+else R=; G=; Y=; C=; E=; fi
 info(){ printf '%s[اطلاعات]%s %s\n' "$C" "$R" "$*"; }
 ok(){ printf '%s[موفق]%s %s\n' "$G" "$R" "$*"; }
 warn(){ printf '%s[هشدار]%s %s\n' "$Y" "$R" "$*"; }
 die(){ printf '%s[خطا]%s %s\n' "$E" "$R" "$*" >&2; exit 1; }
-banner(){
-  printf '%s\n' "$B"
-  printf '╔════════════════════════════════════════════╗\n'
-  printf '║                 GRE 2027                  ║\n'
-  printf '║       مدیریت هوشمند تونل GRE              ║\n'
-  printf '╚════════════════════════════════════════════╝\n'
-  printf '%s\n' "$R"
+root(){ [[ $EUID -eq 0 ]] || die 'این فرمان باید با دسترسی root اجرا شود.'; }
+need(){ command -v "$1" >/dev/null 2>&1 || die "ابزار لازم موجود نیست: $1"; }
+banner(){ printf '\n  GRE 2027 | مدیریت امن تونل GRE\n  ────────────────────────────────\n\n'; }
+ask(){ local p="$1" d="${2:-}" v; if [[ -n $d ]]; then read -r -p "$p [$d]: " v; printf '%s' "${v:-$d}"; else read -r -p "$p: " v; printf '%s' "$v"; fi; }
+valid_ip(){ python3 -c 'import ipaddress,sys; ipaddress.IPv4Address(sys.argv[1])' "$1" >/dev/null 2>&1; }
+valid_ports(){
+  local value="$1" item count=0
+  [[ -z $value ]] && return 0
+  [[ $value =~ ^[0-9]+(,[0-9]+)*$ ]] || return 1
+  local IFS=,
+  read -r -a _ports <<< "$value"
+  for item in "${_ports[@]}"; do
+    (( 10#$item >= 1 && 10#$item <= 65535 )) || return 1
+    ((count+=1))
+  done
+  (( count <= 15 ))
 }
-root(){ [[ "$EUID" -eq 0 ]] || die "با دسترسی root اجرا کنید: sudo bash gre.sh"; }
-cmd(){ command -v "$1" >/dev/null 2>&1 || die "ابزار موردنیاز موجود نیست: $1"; }
-valid_ip(){
-  python3 -c 'import ipaddress,sys; ipaddress.IPv4Address(sys.argv[1])' "$1" >/dev/null 2>&1
-}
-ask(){
-  local label="$1" default="${2:-}" answer
-  if [[ -n "$default" ]]; then read -r -p "$label [$default]: " answer; printf '%s' "${answer:-$default}"
-  else read -r -p "$label: " answer; printf '%s' "$answer"; fi
-}
-wan_for(){
-  ip -4 route get "$1" 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="dev"){print $(i+1); exit}}'
-}
-rule(){
+contains_port(){ [[ ",$1," == *",$2,"* ]]; }
+wan_for(){ ip -4 route get "$1" 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="dev"){print $(i+1); exit}}'; }
+
+add_rule(){
   local table="$1"; shift
   local IFS=' '
   if ! iptables -w -t "$table" -C "$@" >/dev/null 2>&1; then
     iptables -w -t "$table" -I "$@"
-    echo "$table|$*" >> "$RULES_FILE"
+    printf '%s|%s\n' "$table" "$*" >> "$RULES"
   fi
 }
-unrule(){
-  local table="$1"; shift
-  while iptables -w -t "$table" -C "$@" >/dev/null 2>&1; do iptables -w -t "$table" -D "$@" || break; done
+remove_rules(){
+  [[ -f $RULES ]] || return 0
+  local table args
+  while IFS='|' read -r table args; do
+    [[ -n $table && -n $args ]] || continue
+    local -a a=()
+    local IFS=' '
+    read -r -a a <<< "$args"
+    while iptables -w -t "$table" -C "${a[@]}" >/dev/null 2>&1; do
+      iptables -w -t "$table" -D "${a[@]}" || break
+    done
+  done < "$RULES"
 }
 save_state(){
-  install -d -m 700 "$STATE_DIR"
+  install -d -m 700 "$DIR"
   umask 077
-  printf "ROLE='%s'\nLOCAL_PUBLIC_IP='%s'\nREMOTE_PUBLIC_IP='%s'\nWAN_IF='%s'\nLOCAL_TUN_IP='%s'\nREMOTE_TUN_IP='%s'\nSSH_PORT='%s'\nMTU='%s'\n" "$ROLE" "$LOCAL_PUBLIC_IP" "$REMOTE_PUBLIC_IP" "$WAN_IF" "$LOCAL_TUN_IP" "$REMOTE_TUN_IP" "$SSH_PORT" "$MTU" > "$STATE"
+  cat > "$STATE" <<EOF_STATE
+ROLE='$ROLE'
+LOCAL_PUBLIC_IP='$LOCAL_PUBLIC_IP'
+REMOTE_PUBLIC_IP='$REMOTE_PUBLIC_IP'
+WAN_IF='$WAN_IF'
+LOCAL_TUN_IP='$LOCAL_TUN_IP'
+REMOTE_TUN_IP='$REMOTE_TUN_IP'
+SSH_PORT='$SSH_PORT'
+TCP_PORTS='$TCP_PORTS'
+UDP_PORTS='$UDP_PORTS'
+MTU='$MTU'
+ORIG_FORWARD='$ORIG_FORWARD'
+EOF_STATE
   chmod 600 "$STATE"
+  : > "$RULES"; chmod 600 "$RULES"
 }
 load_state(){
-  [[ -f "$STATE" ]] || die "فایل تنظیمات پیدا نشد؛ ابتدا نصب را اجرا کنید."
-  [[ "$(stat -c '%a' "$STATE")" == "600" ]] || die "مجوز فایل تنظیمات باید 600 باشد."
-  # فایل فقط توسط همین اسکریپت و با دسترسی root ساخته می‌شود.
+  [[ -f $STATE ]] || die 'تنظیمات ذخیره‌شده پیدا نشد.'
+  [[ $(stat -c '%a' "$STATE") == 600 ]] || die 'مجوز فایل تنظیمات باید 600 باشد.'
+  # Root-owned 0600 state generated by this script only.
+  # shellcheck disable=SC1090
   source "$STATE"
 }
-install_sysctl(){
-  printf '# GRE 2027\nnet.ipv4.ip_forward = 1\n' > "$SYSCTL"
-  chmod 644 "$SYSCTL"
-  sysctl --system >/dev/null
+set_forwarding(){
+  printf '# Managed by GRE 2027\nnet.ipv4.ip_forward = 1\n' > "$SYSCTL_FILE"
+  chmod 644 "$SYSCTL_FILE"
+  sysctl -w net.ipv4.ip_forward=1 >/dev/null
 }
-setup_tunnel(){
+tunnel_up(){
   if ip link show dev "$TUN" >/dev/null 2>&1; then
-    die "رابط $TUN از قبل وجود دارد اما فایل وضعیت GRE 2027 موجود نیست؛ برای جلوگیری از دست‌کاری رابط ناشناس، نصب متوقف شد."
+    ip tunnel show "$TUN" >/dev/null 2>&1 || die "رابط $TUN از نوع GRE نیست؛ متوقف شد."
+    ip tunnel change "$TUN" mode gre local "$LOCAL_PUBLIC_IP" remote "$REMOTE_PUBLIC_IP" ttl 255
+  else
+    ip tunnel add "$TUN" mode gre local "$LOCAL_PUBLIC_IP" remote "$REMOTE_PUBLIC_IP" ttl 255
   fi
-  ip tunnel add "$TUN" mode gre local "$LOCAL_PUBLIC_IP" remote "$REMOTE_PUBLIC_IP" ttl 255
   ip link set dev "$TUN" mtu "$MTU" up
   ip addr replace "$LOCAL_TUN_IP/30" dev "$TUN"
 }
-setup_common(){
-  # پروتکل GRE شماره 47 است؛ این قانون فقط GRE از همتای مشخص را می‌پذیرد.
-  rule filter INPUT -i "$WAN_IF" -s "$REMOTE_PUBLIC_IP" -p 47 -j ACCEPT
-  install_sysctl
+apply_iran(){
+  if [[ -n $TCP_PORTS ]]; then
+    add_rule nat PREROUTING -i "$WAN_IF" -d "$LOCAL_PUBLIC_IP" -p tcp -m multiport --dports "$TCP_PORTS" -j DNAT --to-destination "$REMOTE_TUN_IP"
+    add_rule filter FORWARD -i "$WAN_IF" -o "$TUN" -p tcp -d "$REMOTE_TUN_IP" -m multiport --dports "$TCP_PORTS" -j ACCEPT
+  fi
+  if [[ -n $UDP_PORTS ]]; then
+    add_rule nat PREROUTING -i "$WAN_IF" -d "$LOCAL_PUBLIC_IP" -p udp -m multiport --dports "$UDP_PORTS" -j DNAT --to-destination "$REMOTE_TUN_IP"
+    add_rule filter FORWARD -i "$WAN_IF" -o "$TUN" -p udp -d "$REMOTE_TUN_IP" -m multiport --dports "$UDP_PORTS" -j ACCEPT
+  fi
+  add_rule nat POSTROUTING -o "$TUN" -d "$REMOTE_TUN_IP" -j MASQUERADE
+  add_rule filter FORWARD -i "$TUN" -o "$WAN_IF" -s "$REMOTE_TUN_IP" -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
 }
-setup_iran(){
-  setup_common
-  # پورت SSH محلی از DNAT مستثناست؛ هیچ قانون عمومی برای انتقال SSH ساخته نمی‌شود.
-  rule nat PREROUTING -i "$WAN_IF" -p tcp '!' --dport "$SSH_PORT" -j DNAT --to-destination "$REMOTE_TUN_IP"
-  rule nat PREROUTING -i "$WAN_IF" -p udp -j DNAT --to-destination "$REMOTE_TUN_IP"
-  rule nat POSTROUTING -o "$TUN" -d "$REMOTE_TUN_IP" -j MASQUERADE
-  rule filter FORWARD -i "$WAN_IF" -o "$TUN" -d "$REMOTE_TUN_IP" -j ACCEPT
-  rule filter FORWARD -i "$TUN" -o "$WAN_IF" -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
+apply_foreign(){
+  # Xray is a local service on the foreign host; these packets use INPUT, not FORWARD.
+  if [[ -n $TCP_PORTS ]]; then
+    add_rule filter INPUT -i "$TUN" -s "$REMOTE_TUN_IP" -p tcp -m multiport --dports "$TCP_PORTS" -j ACCEPT
+  fi
+  if [[ -n $UDP_PORTS ]]; then
+    add_rule filter INPUT -i "$TUN" -s "$REMOTE_TUN_IP" -p udp -m multiport --dports "$UDP_PORTS" -j ACCEPT
+  fi
 }
-setup_foreign(){
-  setup_common
-  rule filter FORWARD -i "$TUN" -o "$WAN_IF" -s "$REMOTE_TUN_IP" -j ACCEPT
-  rule filter FORWARD -i "$WAN_IF" -o "$TUN" -d "$REMOTE_TUN_IP" -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
-  rule nat POSTROUTING -s "$NET" -o "$WAN_IF" -j MASQUERADE
+apply_config(){
+  root; need ip; need iptables; need sysctl; need stat
+  load_state
+  add_rule filter INPUT -i "$WAN_IF" -s "$REMOTE_PUBLIC_IP" -d "$LOCAL_PUBLIC_IP" -p 47 -j ACCEPT
+  tunnel_up
+  if [[ $ROLE == 1 ]]; then set_forwarding; apply_iran; else apply_foreign; fi
+  ok "تونل $TUN اعمال شد."
+  if [[ $ROLE == 1 ]]; then info "SSH روی TCP/$SSH_PORT از DNAT مستثناست؛ Default Route تغییر نکرده است."; else info 'مسیر و قوانین SSH سرور خارج دست‌نخورده مانده‌اند.'; fi
 }
-install(){
+install_config(){
   root
-  for c in ip iptables sysctl python3 awk stat; do cmd "$c"; done
+  for c in ip iptables sysctl python3 awk stat systemctl install; do need "$c"; done
+  [[ -f $0 && $0 != /dev/* ]] || die 'ابتدا gre.sh را به‌صورت فایل محلی ذخیره و سپس اجرا کنید.'
+  [[ ! -e $STATE ]] || die 'GRE 2027 قبلاً نصب شده است.'
+  [[ ! -e $SYSCTL_FILE ]] || die "$SYSCTL_FILE از قبل وجود دارد؛ بازنویسی نمی‌شود."
+  [[ ! -e $UNIT && ! -e $BIN ]] || die 'فایل سرویس یا مسیر نصب‌شده از قبل وجود دارد.'
+  [[ ! -e /sys/class/net/$TUN ]] || die "رابط $TUN از قبل وجود دارد؛ دست‌کاری نمی‌شود."
   banner
-  printf '1) سرور ایران\n2) سرور خارج\n'
-  ROLE="$(ask 'نقش این سرور را انتخاب کنید' '1')"
-  [[ "$ROLE" == 1 || "$ROLE" == 2 ]] || die "انتخاب نامعتبر است."
+  ROLE="$(ask 'نقش سرور (1=ایران، 2=خارج)' 1)"
+  [[ $ROLE == 1 || $ROLE == 2 ]] || die 'نقش نامعتبر است.'
   LOCAL_PUBLIC_IP="$(ask 'IP عمومی همین سرور')"
   REMOTE_PUBLIC_IP="$(ask 'IP عمومی سرور مقابل')"
-  valid_ip "$LOCAL_PUBLIC_IP" || die "IP محلی معتبر نیست."
-  valid_ip "$REMOTE_PUBLIC_IP" || die "IP سرور مقابل معتبر نیست."
-  [[ "$LOCAL_PUBLIC_IP" != "$REMOTE_PUBLIC_IP" ]] || die "IP دو سرور نباید یکسان باشد."
+  valid_ip "$LOCAL_PUBLIC_IP" || die 'IP عمومی محلی معتبر نیست.'
+  valid_ip "$REMOTE_PUBLIC_IP" || die 'IP عمومی مقابل معتبر نیست.'
+  [[ $LOCAL_PUBLIC_IP != "$REMOTE_PUBLIC_IP" ]] || die 'IP دو سرور یکسان است.'
   WAN_IF="$(wan_for "$REMOTE_PUBLIC_IP")"
-  [[ -n "$WAN_IF" ]] || die "رابط شبکه خروجی قابل تشخیص نیست."
+  [[ -n $WAN_IF ]] || die 'رابط خروجی به سمت سرور مقابل شناسایی نشد.'
   MTU="$(ask 'MTU تونل' "$MTU_DEFAULT")"
-  [[ "$MTU" =~ ^[0-9]+$ ]] && (( MTU >= 576 && MTU <= 9000 )) || die "MTU باید بین 576 و 9000 باشد."
-  if [[ "$ROLE" == 1 ]]; then
-    LOCAL_TUN_IP="$IRAN_IP"; REMOTE_TUN_IP="$FOREIGN_IP"
-    SSH_PORT="$(ask 'پورت SSH سرور ایران (مستثنا از تونل)' '22')"
-    [[ "$SSH_PORT" =~ ^[0-9]+$ ]] && (( SSH_PORT > 0 && SSH_PORT < 65536 )) || die "پورت SSH نامعتبر است."
+  [[ $MTU =~ ^[0-9]+$ ]] && (( MTU >= 576 && MTU <= 9000 )) || die 'MTU باید بین 576 تا 9000 باشد.'
+  TCP_PORTS="$(ask 'پورت‌های TCP سرویس V2Ray (مثلاً 443,26983,57195؛ خالی=هیچ‌کدام)')"
+  UDP_PORTS="$(ask 'پورت‌های UDP سرویس V2Ray (اختیاری؛ خالی=هیچ‌کدام)')"
+  valid_ports "$TCP_PORTS" || die 'فهرست TCP نامعتبر است؛ حداکثر 15 پورت.'
+  valid_ports "$UDP_PORTS" || die 'فهرست UDP نامعتبر است؛ حداکثر 15 پورت.'
+  if [[ $ROLE == 1 ]]; then
+    LOCAL_TUN_IP=$IRAN_TUN; REMOTE_TUN_IP=$FOREIGN_TUN
+    SSH_PORT="$(ask 'پورت SSH سرور ایران' 22)"
+    [[ $SSH_PORT =~ ^[0-9]+$ ]] && (( SSH_PORT >= 1 && SSH_PORT <= 65535 )) || die 'پورت SSH نامعتبر است.'
+    if contains_port "$TCP_PORTS" "$SSH_PORT"; then die 'پورت SSH را نمی‌توان در فهرست TCP تونل قرار داد.'; fi
   else
-    LOCAL_TUN_IP="$FOREIGN_IP"; REMOTE_TUN_IP="$IRAN_IP"; SSH_PORT="22"
+    LOCAL_TUN_IP=$FOREIGN_TUN; REMOTE_TUN_IP=$IRAN_TUN; SSH_PORT=''
   fi
-  [[ ! -f "$STATE" ]] || die "تنظیمات قبلی وجود دارد؛ ابتدا با --remove حذف کنید."
-  info "رابط اینترنت: $WAN_IF | رابط GRE: $TUN | آدرس تونل: $LOCAL_TUN_IP/30"
-  warn "مسیر پیش‌فرض تغییر نمی‌کند و هیچ قانون موجودی پاک نمی‌شود."
-  read -r -p "برای اعمال تنظیمات عبارت YES را وارد کنید: " confirm
-  [[ "$confirm" == YES ]] || die "عملیات لغو شد."
-  install -d -m 700 "$STATE_DIR"
-  touch "$RULES_FILE"
-  chmod 600 "$RULES_FILE"
+  ORIG_FORWARD="$(sysctl -n net.ipv4.ip_forward)"
+  [[ $ORIG_FORWARD == 0 || $ORIG_FORWARD == 1 ]] || die 'مقدار IPv4 forwarding نامعتبر است.'
+  warn 'Default Route و SSH تغییر نمی‌کنند؛ فقط پورت‌های انتخاب‌شده منتقل می‌شوند.'
+  info "رابط اینترنت: $WAN_IF | IP تونل: $LOCAL_TUN_IP/30 | MTU: $MTU"
+  read -r -p 'برای ادامه عبارت YES را وارد کنید: ' confirm
+  [[ $confirm == YES ]] || die 'عملیات لغو شد.'
   save_state
-  setup_tunnel
-  if [[ "$ROLE" == 1 ]]; then setup_iran; else setup_foreign; fi
-  ok "پیکربندی GRE انجام شد."
-  info "روی سرور ایران، TCP پورت $SSH_PORT از DNAT مستثنا است."
-  warn "پروتکل GRE شماره IP 47 است، نه پورت TCP/UDP 47؛ فایروال دیتاسنتر را نیز بررسی کنید."
+  install -m 0755 "$0" "$BIN"
+  cat > "$UNIT" <<EOF_UNIT
+[Unit]
+Description=GRE 2027 tunnel configuration
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=$BIN --apply
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target
+EOF_UNIT
+  chmod 644 "$UNIT"
+  systemctl daemon-reload
+  if ! "$BIN" --apply; then
+    remove_rules || true
+    ip tunnel del "$TUN" 2>/dev/null || true
+    if [[ $ROLE == 1 ]]; then sysctl -w "net.ipv4.ip_forward=$ORIG_FORWARD" >/dev/null 2>&1 || true; fi
+    rm -f "$SYSCTL_FILE" "$UNIT" "$BIN" "$STATE" "$RULES"
+    systemctl daemon-reload || true
+    die 'اعمال ناموفق بود؛ تغییرات ایجادشده بازگردانی شدند.'
+  fi
+  systemctl enable gre-2027.service >/dev/null
+  ok 'نصب انجام شد؛ سرویس برای reboot فعال شد.'
 }
 status(){
   root; banner
-  if ip link show "$TUN" >/dev/null 2>&1; then
-    ip -details link show "$TUN"; ip -4 addr show dev "$TUN"; ip -s link show "$TUN"
-  else warn "رابط $TUN وجود ندارد."; fi
-  if [[ -f "$STATE" ]]; then load_state; info "نقش: $ROLE | رابط اینترنت: $WAN_IF"; fi
+  if ip link show "$TUN" >/dev/null 2>&1; then ip -details link show "$TUN"; ip -4 addr show dev "$TUN"; ip -s link show "$TUN"; else warn 'رابط GRE فعال نیست.'; fi
+  if [[ -f $STATE ]]; then load_state; info "نقش: $ROLE | TCP: ${TCP_PORTS:-ندارد} | UDP: ${UDP_PORTS:-ندارد}"; else warn 'فایل وضعیت نصب پیدا نشد.'; fi
+  sysctl net.ipv4.ip_forward
 }
-remove(){
-  root; cmd ip; cmd iptables; load_state
-  warn "فقط قوانین ثبت‌شده GRE 2027 حذف می‌شوند."
-  read -r -p "برای تأیید عبارت DELETE را وارد کنید: " confirm
-  [[ "$confirm" == DELETE ]] || die "حذف لغو شد."
-  if [[ -f "$RULES_FILE" ]]; then
-    while IFS='|' read -r table args; do
-      [[ -n "$table" && -n "$args" ]] || continue
-      local -a rule_args=()
-      IFS=' ' read -r -a rule_args <<< "$args"
-      iptables -w -t "$table" -D "${rule_args[@]}" 2>/dev/null || true
-    done < "$RULES_FILE"
-  fi
+remove_config(){
+  root; need ip; need iptables; need sysctl; need systemctl
+  load_state
+  warn 'فقط قوانین ثبت‌شده توسط GRE 2027 حذف می‌شوند.'
+  read -r -p 'برای تأیید حذف عبارت DELETE را وارد کنید: ' confirm
+  [[ $confirm == DELETE ]] || die 'حذف لغو شد.'
+  systemctl disable --now gre-2027.service >/dev/null 2>&1 || true
+  remove_rules
   ip tunnel del "$TUN" 2>/dev/null || true
-  rm -f "$STATE" "$RULES_FILE" "$SYSCTL"
-  rmdir "$STATE_DIR" 2>/dev/null || true
-  warn "فایل sysctl پروژه حذف شد؛ اگر forwarding قبلاً فعال بوده، مقدار قبلی را بازیابی کنید."
-  ok "تنظیمات GRE 2027 حذف شد."
+  rm -f "$SYSCTL_FILE" "$UNIT" "$BIN"
+  if [[ $ROLE == 1 ]]; then sysctl -w "net.ipv4.ip_forward=$ORIG_FORWARD" >/dev/null; fi
+  rm -f "$STATE" "$RULES"; rmdir "$DIR" 2>/dev/null || true
+  systemctl daemon-reload
+  ok 'تونل و تنظیمات متعلق به GRE 2027 حذف شدند.'
+  if [[ $ROLE == 1 ]]; then info "IPv4 forwarding به مقدار قبلی ($ORIG_FORWARD) بازگشت."; fi
 }
 main(){
   case "${1:-}" in
-    --install) install ;;
-    --status) status ;;
-    --remove) remove ;;
-    --help|-h) banner; printf 'کاربرد: sudo bash gre.sh [--install|--status|--remove|--help]\n' ;;
-    "") banner; printf '1) نصب / پیکربندی\n2) نمایش وضعیت\n3) حذف\n'; read -r -p 'انتخاب: ' choice
-       case "$choice" in 1) install ;; 2) status ;; 3) remove ;; *) die "انتخاب نامعتبر است." ;; esac ;;
-    *) die "گزینه ناشناخته؛ برای راهنما --help را اجرا کنید." ;;
+    --install) install_config;;
+    --apply) apply_config;;
+    --status) status;;
+    --remove) remove_config;;
+    --help|-h) banner; echo 'sudo bash gre.sh --install|--status|--remove';;
+    '') banner; printf '1) نصب\n2) وضعیت\n3) حذف\n'; read -r -p 'انتخاب: ' n; case "$n" in 1) install_config;; 2) status;; 3) remove_config;; *) die 'انتخاب نامعتبر است.';; esac;;
+    *) die 'گزینه ناشناخته است؛ --help را ببینید.';;
   esac
 }
-trap 'rc=$?; if (( rc != 0 )); then printf "[خطا] عملیات با کد %s متوقف شد.\n" "$rc" >&2; fi' EXIT
-main "$@"
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+  main "$@"
+fi
