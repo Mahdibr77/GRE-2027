@@ -1,26 +1,25 @@
 # GRE 2027 - Changelog
 
-## Installer UI and guided setup
-- Replaced Persian-script terminal messages with Finglish and clear English technical labels.
-- Added a professional ASCII terminal banner and consistent INFO, OK, WARN and ERROR states.
-- Added a 7-step guided installation flow with an explanation before each input.
-- Added a pre-install summary showing role, public IPs, WAN interface, GRE address, ports, SSH port and MTU.
-- Added explicit YES confirmation before applying network and firewall changes.
-- Added clear progress messages during configuration, service creation and tunnel activation.
-- Rewrote README in Finglish with a one-command installer and a step-by-step explanation.
+## Installer UI va rahnamaye nasb
+- Tamam-e prompt-ha va payam-haye terminal be Finglish tabdil shodand.
+- Banner-e terminal va status-haye INFO, MOVAFAGH, HOSHDAR va KHATA yekdast shodand.
+- Installer-e 7 marhale-i ba tozih ghabl az har voroodi ezafe shod.
+- Kholase-ye tanzimat ghabl az ejraye taghirat namayesh dade mishavad.
+- Taied-e sarihe YES ghabl az taghir-e network va firewall ezafe shod.
+- README be Finglish baznevisi shod va nasb ba yek dastoor ra tozih midahad.
 
 ## Network safety
-- Keeps SSH outside the forwarded TCP port list.
-- Uses selected TCP/UDP ports only; no catch-all DNAT.
-- Does not change the default route or add policy routes.
-- Restricts GRE input to the configured peer public IP.
-- Removes only firewall rules recorded by GRE 2027.
-- Restores the previous IPv4 forwarding value on Server Iran during removal.
+- SSH az list-e TCP forwarding dar Server Iran mostasna ast.
+- Faghat port-haye entekhab shode forward mishavand; DNAT-e koli vojood nadarad.
+- Default Route va Policy Route taghir nemikonand.
+- GRE faghat az IP public-e peer-e tarif shode ghabool mishavad.
+- Faghat ghavanin-e firewall-e sabt shode tavasot GRE 2027 hazf mishavand.
+- Meghdar-e ghabli IPv4 forwarding dar Server Iran be vaqt-e hazf bazgardani mishavad.
 
 ## Validation
-- Bash syntax check passed.
-- GRE static safety tests passed.
-- Finglish-only terminal output check passed.
-- GitHub Actions completed successfully on main.
+- Bash syntax check: MOVAFAGH
+- GRE static safety tests: MOVAFAGH
+- Finglish-only terminal check: MOVAFAGH
+- GitHub Actions on main: MOVAFAGH
 
-End-to-end testing on both production VPS instances is still required before deployment.
+Test-e end-to-end rooye har do VPS ghabl az estefade-ye production lazem ast.
