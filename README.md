@@ -2,57 +2,58 @@
 
 # GRE 2027
 
-**Tunnel Manager · Server Kharaj ↔ Server Iran**
+**مدیریت تونل GRE بین سرور خارج و ایران**
 
-Nasb-e GRE tunnel ba yek dastoor, rahnamaye Finglish va forwarding-e port-haye entekhab shode.
+نصب تک‌دستوری · راهنمای مرحله‌به‌مرحله فینگلیش · انتقال انتخابی پورت‌ها
 
-[![Tests](https://github.com/Mahdibr77/GRE-2027/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/Mahdibr77/GRE-2027/actions/workflows/test.yml)
-![Ubuntu](https://img.shields.io/badge/Ubuntu-22.04%20%7C%2024.04-E95420?logo=ubuntu&logoColor=white)
+**زبان مستندات / Documentation language**
+
+[![فارسی](https://img.shields.io/badge/فارسی-فعال-0891B2?style=for-the-badge)](README.md)
+[![English](https://img.shields.io/badge/English-Read%20in%20English-334155?style=for-the-badge)](README.en.md)
+
+**فارسی** | [English](README.en.md)
+
+[![CI tests](https://github.com/Mahdibr77/GRE-2027/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/Mahdibr77/GRE-2027/actions/workflows/test.yml)
+![Ubuntu 22.04 / 24.04](https://img.shields.io/badge/Ubuntu-22.04%20%7C%2024.04-E95420?logo=ubuntu&logoColor=white)
 ![Bash](https://img.shields.io/badge/Bash-Installer-4EAA25?logo=gnubash&logoColor=white)
+![GRE](https://img.shields.io/badge/GRE-IP%20Protocol%2047-0E7490)
 
-[**Nasb**](#nasb-ba-yek-dastoor) · [Marhale-ha](#marhale-haye-nasb) · [Modiriat](#modiriat) · [Troubleshooting](#troubleshooting)
+[نصب سریع](#نصب-سریع) · [مراحل نصب](#مراحل-نصب) · [مدیریت](#مدیریت) · [رفع مشکل](#رفع-مشکل)
 
 </div>
 
 ---
 
-## Nasb ba yek dastoor
 
-In dastoor ra aval rooye **Server Kharaj** va sepas rooye **Server Iran** ejra konid. Installer-e akharin version az branch-e `main` download mishavad va file-e movaghat dar payan pak mishavad.
+<div dir="rtl">
+
+## نصب سریع
+
+این دستور را ابتدا روی **سرور خارج** و سپس روی **سرور ایران** اجرا کنید. اسکریپت از شاخه `main` دریافت می‌شود و فایل موقت پس از پایان اجرا پاک خواهد شد.
+
+</div>
 
 ```bash
 sudo bash -c 'set -Eeuo pipefail; f="$(mktemp)"; trap '\''rm -f "$f"'\'' EXIT; curl -fsSL https://raw.githubusercontent.com/Mahdibr77/GRE-2027/main/gre.sh -o "$f"; chmod 700 "$f"; "$f" --install'
 ```
 
+<div dir="rtl">
+
 > [!IMPORTANT]
-> Script-e public ra ghabl az ejraye root check konid. Baraye server-e remote, console-e rescue-e provider ra dar dastres dashte bashid. Installer package nasb nemikonad va hargez default route ra avaz nemikonad.
+> پیش از اجرای اسکریپت عمومی با دسترسی root، محتوای آن را بررسی کنید و کنسول اضطراری ارائه‌دهنده VPS را در دسترس داشته باشید. نصب‌کننده بسته‌های سیستم را نصب نمی‌کند و مسیر پیش‌فرض شبکه را تغییر نمی‌دهد.
 
-<table>
-<tr>
-<td width="50%" valign="top">
+| ۱. سرور خارج | ۲. سرور ایران |
+|---|---|
+| گزینه `1: Server Kharaj` را انتخاب کنید. | گزینه `2: Server Iran` را انتخاب کنید. |
+| ابتدا IP خارج و سپس IP ایران را وارد کنید. | ابتدا IP ایران و سپس IP خارج را وارد کنید. |
+| پورت‌های ورودی Xray را مشخص کنید. | همان پورت‌ها و MTU را وارد کنید. |
+| خلاصه را بررسی و با `YES` تأیید کنید. | پورت واقعی SSH را مشخص و با `YES` تأیید کنید. |
 
-### 1. Server Kharaj
+## نمای ترمینال
 
-- Gozine `1` ra entekhab konid.
-- IP public-e Kharaj va IP public-e Iran ra vared konid.
-- Port-haye inbound Xray ra tarif konid.
-- Kholase ra check konid va `YES` bezanid.
+رابط اسکریپت همچنان **فینگلیش** است. هر مرحله دارای توضیح، نوار پیشرفت و پیام نتیجه است. در ترمینال‌های تعاملی رنگ‌بندی فعال است و با `NO_COLOR=1` می‌توان رنگ‌ها را غیرفعال کرد.
 
-</td>
-<td width="50%" valign="top">
-
-### 2. Server Iran
-
-- Gozine `2` ra entekhab konid.
-- IP public-e Iran va IP public-e Kharaj ra vared konid.
-- Haman port-ha va MTU ra vared konid.
-- Port-e SSH ra daghigh vared konid va `YES` bezanid.
-
-</td>
-</tr>
-</table>
-
-## Namaye installer
+</div>
 
 ```text
   +----------------------------------------------------------+
@@ -71,52 +72,58 @@ sudo bash -c 'set -Eeuo pipefail; f="$(mktemp)"; trap '\''rm -f "$f"'\'' EXIT; c
   > Entekhab:
 ```
 
-Terminal dar halat-e TTY rangbandi darad. Har marhale tozih, progress va natije-ye khodash ra neshan midahad. Baraye terminal-e bedoon rang, `NO_COLOR=1` ghabel-e estefade ast.
+<div dir="rtl">
 
-## Marhale-haye nasb
+## مراحل نصب
 
-| Marhale | Che kari anjam mishavad? | Meghdar-e mesal |
+| مرحله | عملیات | نمونه |
 |:---:|---|---|
-| 01 | Entekhab-e noe server | `1` Kharaj / `2` Iran |
-| 02 | IP public-e hamin server va peer | IP-haye vagheyi VPS |
-| 03 | MTU tunnel | `1400` (pishfarz) |
-| 04 | Port-haye TCP inbound | `443,8443` |
-| 05 | Port-haye UDP inbound | Khali agar niaz nist |
-| 06 | Address-dehi tunnel / mohafezat-e SSH | `22` ya port-e vagheyi SSH dar Iran |
-| 07 | Kholase va taeed-e tanzimat | `YES` |
+| 01 | انتخاب نوع سرور | `1` خارج / `2` ایران |
+| 02 | آدرس عمومی سرور و سرور مقابل | IPv4 واقعی هر VPS |
+| 03 | تنظیم MTU تونل | `1400` پیش‌فرض |
+| 04 | پورت‌های ورودی TCP | `443,8443` |
+| 05 | پورت‌های ورودی UDP | در صورت عدم نیاز، خالی |
+| 06 | آدرس‌دهی تونل یا محافظت از SSH | `22` یا پورت واقعی SSH ایران |
+| 07 | مرور تنظیمات و تأیید | `YES` |
 
-Pas az taeed, installer 4 marhale-ye ejra ra namayesh midahad:
+بعد از تأیید، چهار مرحله اجرای نصب نمایش داده می‌شود:
 
 | 01 | 02 | 03 | 04 |
 |---|---|---|---|
-| Zakhire config | Faal-sazi GRE va firewall | Barresi service va interface | Natije-ye nasb |
+| ذخیره تنظیمات | راه‌اندازی GRE و فایروال | بررسی سرویس و رابط شبکه | نمایش نتیجه |
 
-- Pish az `YES`, config va network dastkari nemishavand.
-- Hadaghal yek port TCP ya UDP lazem ast; hadaksar 15 port dar har list.
-- Faghat port-haye vagheyi Xray/V2Ray ra vared konid. Port-haye tekrar shode ya namotabar rad mishavand.
-- TCP/UDP port-ha va MTU dar har do server yeksan bashand.
-- Port-e SSH Server Iran nabayad dar TCP forwarding bashad. Agar `SSH_CONNECTION` dar environment mojood bashad, port-e faal ham check mishavad.
+- قبل از وارد کردن `YES`، تنظیمات شبکه و فایل‌های پیکربندی نصب تغییر نمی‌کنند.
+- حداقل یک پورت TCP یا UDP و حداکثر 15 پورت در هر فهرست لازم است.
+- فقط پورت‌های ورودی واقعی Xray/V2Ray را وارد کنید؛ پورت‌های تکراری یا نامعتبر رد می‌شوند.
+- فهرست پورت‌ها و MTU در هر دو سرور باید یکسان باشد.
+- پورت SSH سرور ایران نباید در فهرست TCP قرار گیرد. اگر متغیر `SSH_CONNECTION` موجود باشد، پورت اتصال فعال هم بررسی می‌شود.
 
-## Pishniaz-ha
+## پیش‌نیازها
 
-| Mored | Niaz |
+| مورد | نیازمندی |
 |---|---|
-| OS | Ubuntu 22.04 / 24.04 |
-| Dastresi | root ya sudo dar har do server |
-| Network | IPv4 public-e mostaghim, routing-e sahih, GRE-capable provider |
-| Tools | `iproute2`, `iptables`, `python3`, `systemd`, `curl`, `util-linux` |
-| Firewall | IP protocol **47 (GRE)** beyn-e IP public-e har do server |
+| سیستم‌عامل | Ubuntu 22.04 / 24.04 |
+| دسترسی | root یا sudo در هر دو سرور |
+| شبکه | IPv4 عمومی مستقیم، مسیر معتبر و پشتیبانی ارائه‌دهنده از GRE |
+| ابزارها | `iproute2`، `iptables`، `python3`، `systemd`، `curl`، `util-linux` |
+| فایروال | مجاز بودن IP protocol **47 (GRE)** بین IP عمومی دو سرور |
 
-Agar abzarha nasb nistand:
+اگر ابزارهای لازم نصب نیستند:
+
+</div>
 
 ```bash
 sudo apt-get update && sudo apt-get install -y iproute2 iptables python3 curl util-linux
 ```
 
-> [!NOTE]
-> GRE **IP protocol 47** ast, na TCP/UDP port 47. GRE be tanhayi encryption ya authentication nemidahad. Mojaz boodan-e GRE dar firewall-e provider va host ra check konid. VPS-e posht-e NAT niyaz be tanzimat-e ezafi darad.
+<div dir="rtl">
 
-## Shekl-e network
+> [!NOTE]
+> GRE پروتکل IP شماره **47** است، نه پورت TCP یا UDP شماره 47. GRE به‌تنهایی رمزنگاری یا احراز هویت ندارد. فایروال میزبان و ارائه‌دهنده را بررسی کنید. سرور پشت NAT به تنظیمات اضافی نیاز دارد.
+
+## معماری شبکه
+
+</div>
 
 ```text
   Client
@@ -132,41 +139,50 @@ sudo apt-get update && sudo apt-get install -y iproute2 iptables python3 curl ut
                                         Internet
 ```
 
-- Server Iran port-haye entekhab shode ra be GRE endpoint-e Kharaj forward mikonad.
-- Return traffic-e haman connection az GRE bazmigardad.
-- Xray dar Server Kharaj bayad rooye IP tunnel ya hame-ye interface-ha listen konad.
-- Outbound traffic-e Xray az route-e mamooli Server Kharaj estefade mikonad.
-- In script Xray ra nasb nemikonad, full-tunnel/TUN nist va default route ya policy route ra avaz nemikonad.
+<div dir="rtl">
 
-## Modiriat
+| سرور | آدرس تونل | وظیفه |
+|---|---|---|
+| خارج | `10.200.0.1/30` | دریافت اتصال‌های Xray |
+| ایران | `10.200.0.2/30` | انتقال پورت‌های انتخابی |
 
-Pas az nasb, dastoor-e `gre-2027` dar server dar dastres ast:
+- سرور ایران اتصال‌های ورودی پورت‌های انتخاب‌شده را به آدرس GRE سرور خارج منتقل می‌کند.
+- ترافیک پاسخ همان اتصال از طریق GRE برگشت داده می‌شود.
+- Xray باید در سرور خارج روی IP تونل یا تمام رابط‌ها در حال شنود باشد.
+- ترافیک خروجی Xray از مسیر معمول سرور خارج استفاده می‌کند.
+- این پروژه Xray را نصب نمی‌کند، تونل سراسری یا TUN ایجاد نمی‌کند و مسیر پیش‌فرض یا Policy Route را تغییر نمی‌دهد.
 
-| Dastoor | Amalkard |
+## مدیریت
+
+پس از نصب، از دستور `gre-2027` برای مدیریت استفاده کنید.
+
+| دستور | کاربرد |
 |---|---|
-| `sudo gre-2027 --status` | Vaziyat-e service, tunnel va port-ha |
-| `sudo gre-2027 --remove` | Hazf ba taeed-e `DELETE` |
-| `sudo gre-2027 --help` | Rahnamaye dastoorha |
-| `sudo gre-2027` | Namayesh-e menu |
+| `sudo gre-2027 --status` | وضعیت سرویس، تونل و پورت‌ها |
+| `sudo gre-2027` | نمایش منوی مدیریت |
+| `sudo gre-2027 --help` | راهنمای دستورات |
+| `sudo gre-2027 --remove` | حذف با تأیید `DELETE` |
 
-Installer baraye hefz-e config-e ghabli, nasb rooye nasb-e mojood ra rad mikonad. Baraye taghir-e version ya role, aval config ra zakhire konid, nasb-e ghabli ra ba dastoor-e khodash hazf konid va sepas nasb-e jadid ra anjam dahid. In kar ghat-e movaghat dar tunnel darad.
+برای محافظت از تنظیمات قبلی، نصب‌کننده اجازه بازنویسی نصب موجود را نمی‌دهد. برای تغییر نقش یا نسخه، ابتدا از تنظیمات نسخه پشتیبان بگیرید، نصب قبلی را با دستور خودش حذف و سپس نسخه جدید را نصب کنید. این عملیات باعث قطعی موقت تونل می‌شود.
 
-## Network safety
+## ایمنی و محافظت از تنظیمات
 
-- Forwarding faghat baraye port-haye entekhab shode; DNAT-e koli ya firewall flush anjam nemishavad.
-- Rule-e GRE ba IP public-e peer mahdood mishavad; rule-haye digar-e host tavasot in installer pak nemishavand.
-- State dar `/etc/gre-2027/state` ba permission-e `600` zakhire mishavad.
-- Service ba systemd pas az reboot dobare start mishavad.
-- Dar soorat-e khata dar nasb, installer talash mikonad taghirat-e khodash ra rollback konad; agar kamel nabashad hoshdar midahad.
-- Hazf faghat rule-haye sabt shode va interface/service-e hamin project ra darbar migirad. IPv4 forwarding dar Iran be meghdar-e ghabli bargardande mishavad.
+- انتقال فقط برای پورت‌های انتخابی انجام می‌شود؛ DNAT عمومی یا پاک‌سازی کلی فایروال وجود ندارد.
+- قانون GRE بر اساس IP عمومی سرور مقابل محدود می‌شود و سایر قوانین فایروال میزبان حذف نمی‌شوند.
+- تنظیمات در مسیر `/etc/gre-2027/state` با سطح دسترسی `600` ذخیره می‌شود.
+- سرویس با systemd پس از راه‌اندازی مجدد سرور اجرا می‌شود.
+- در صورت خطای نصب، اسکریپت تلاش می‌کند تغییرات خودش را بازگرداند و در صورت بازگردانی ناقص هشدار می‌دهد.
+- هنگام حذف، قوانین ثبت‌شده پروژه و سرویس و رابط مرتبط پاک می‌شوند؛ IPv4 forwarding ایران به مقدار قبلی بازمی‌گردد.
 
 > [!WARNING]
-> Hifz-e dastresi SSH be port-e vagheyi SSH, firewall va network-e host vabaste ast. Nasb-e local-e movafagh be mani-ye ertebat-e test shode beyn-e do VPS nist. Ghabl az production, har do server va inbound-ha ra test konid.
+> حفظ اتصال SSH به انتخاب پورت صحیح، فایروال و وضعیت شبکه میزبان بستگی دارد. موفقیت نصب محلی به معنای تأیید ارتباط دو سرور نیست؛ پیش از استفاده عملی، ارتباط هر دو VPS و پورت‌های ورودی را آزمایش کنید.
 
-## Troubleshooting
+## رفع مشکل
+
+</div>
 
 <details>
-<summary><strong>Service ya interface GRE faal nist</strong></summary>
+<summary>سرویس یا رابط GRE فعال نیست</summary>
 
 ```bash
 sudo gre-2027 --status
@@ -180,7 +196,7 @@ ip -s link show gre2027
 </details>
 
 <details>
-<summary><strong>GRE faal ast vali inbound vasl nemishavad</strong></summary>
+<summary>GRE فعال است ولی ورودی Xray متصل نمی‌شود</summary>
 
 ```bash
 sudo iptables -S
@@ -188,25 +204,37 @@ sudo iptables -t nat -S
 sysctl net.ipv4.ip_forward
 ```
 
-IP peer, protocol GRE dar provider, port-ha, MTU va listen-e Xray ra check konid. Vaziyat-e `active` dar systemd faghat nasb-e local ra neshan midahad.
+<div dir="rtl">
+
+IP سرور مقابل، مجاز بودن GRE در فایروال ارائه‌دهنده، پورت‌ها، MTU و وضعیت شنود Xray را بررسی کنید. وضعیت `active` در systemd تنها به معنی فعال بودن نصب محلی است.
+
+</div>
 
 </details>
 
-## Test-ha
+<div dir="rtl">
+
+## آزمایش‌ها
+
+</div>
 
 ```bash
 bash -n gre.sh
 bash tests/test-gre.sh
 ```
 
-CI syntax, input validation, SSH exclusion, role mapping, cancellation, firewall rule accounting, rollback va nasb/hazf dar host-e mock ra barresi mikonad. Test-ha network-e vagheyi do VPS ra taghir nemidahand.
+<div dir="rtl">
 
-Secret, SSH key, password ya config-e khosoosi ra dar repository-e public commit nakonid.
+تست‌های CI شامل بررسی نحو Bash، اعتبارسنجی ورودی، محافظت از پورت SSH، انتخاب نقش سرور، لغو نصب، ثبت قوانین فایروال، بازگردانی و شبیه‌سازی نصب و حذف هستند. این تست‌ها شبکه واقعی دو VPS را تغییر نمی‌دهند.
+
+رمز عبور، کلید SSH و سایر اطلاعات محرمانه را در مخزن عمومی قرار ندهید.
+
+</div>
 
 ---
 
 <div align="center">
 
-**GRE 2027** · [Changelog](CHANGELOG.md) · [GitHub Actions](https://github.com/Mahdibr77/GRE-2027/actions)
+**GRE 2027** · [English](README.en.md) · [تغییرات](CHANGELOG.md) · [GitHub Actions](https://github.com/Mahdibr77/GRE-2027/actions)
 
 </div>

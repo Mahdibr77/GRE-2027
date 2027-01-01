@@ -1,0 +1,208 @@
+<div align="center">
+
+# GRE 2027
+
+**GRE Tunnel Manager · Server Kharaj ↔ Server Iran**
+
+One-command installation · Guided Finglish installer · Port-scoped forwarding
+
+**Documentation language / زبان مستندات**
+
+[![فارسی](https://img.shields.io/badge/فارسی-مطالعه-334155?style=for-the-badge)](README.md)
+[![English](https://img.shields.io/badge/English-Active-0891B2?style=for-the-badge)](README.en.md)
+
+[فارسی](README.md) | **English**
+
+[![CI tests](https://github.com/Mahdibr77/GRE-2027/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/Mahdibr77/GRE-2027/actions/workflows/test.yml)
+![Ubuntu 22.04 / 24.04](https://img.shields.io/badge/Ubuntu-22.04%20%7C%2024.04-E95420?logo=ubuntu&logoColor=white)
+![Bash](https://img.shields.io/badge/Bash-Installer-4EAA25?logo=gnubash&logoColor=white)
+![GRE](https://img.shields.io/badge/GRE-IP%20Protocol%2047-0E7490)
+
+[Quick start](#quick-start) · [Installation steps](#installation-steps) · [Management](#management) · [Troubleshooting](#troubleshooting)
+
+</div>
+
+---
+
+
+## Quick start
+
+Run this command on **Server Kharaj (foreign server)** first, then on **Server Iran**. It downloads the installer from `main` and deletes the temporary file when execution finishes.
+
+```bash
+sudo bash -c 'set -Eeuo pipefail; f="$(mktemp)"; trap '\''rm -f "$f"'\'' EXIT; curl -fsSL https://raw.githubusercontent.com/Mahdibr77/GRE-2027/main/gre.sh -o "$f"; chmod 700 "$f"; "$f" --install'
+```
+
+> [!IMPORTANT]
+> Review the public script before running it as root. Keep the VPS provider's recovery console available. The installer does not install packages or change the default route.
+
+| 1. Server Kharaj | 2. Server Iran |
+|---|---|
+| Select `1: Server Kharaj`. | Select `2: Server Iran`. |
+| Enter the foreign public IP, then the Iranian public IP. | Enter the Iranian public IP, then the foreign public IP. |
+| Enter the Xray inbound ports. | Enter the same ports and MTU. |
+| Review the summary and enter `YES`. | Specify the actual SSH port and enter `YES`. |
+
+## Terminal preview
+
+The installer uses **Finglish (Persian written in Latin characters)**. Each stage displays guidance, a progress indicator and its result. Interactive terminals support color; set `NO_COLOR=1` to disable it.
+
+```text
+  +----------------------------------------------------------+
+  |  G R E   /   2 0 2 7                                     |
+  |  Tunnel Manager  |  Kharaj <--> Iran                     |
+  +----------------------------------------------------------+
+
+  MARHALE 01/07  [#------]  Entekhab-e noe server
+  ----------------------------------------------------------
+  Aval Server Kharaj ra nasb konid, sepas Server Iran.
+
+  1: Server Kharaj  (pishnahadi baraye shoroo)
+  2: Server Iran
+  0: Khorooj
+
+  > Entekhab:
+```
+
+## Installation steps
+
+| Stage | Operation | Example |
+|:---:|---|---|
+| 01 | Choose server role | `1` foreign / `2` Iran |
+| 02 | Enter local and peer public IPs | Actual VPS IPv4 addresses |
+| 03 | Set the tunnel MTU | `1400` (default) |
+| 04 | Enter TCP inbound ports | `443,8443` |
+| 05 | Enter UDP inbound ports | Leave empty if not needed |
+| 06 | Tunnel addressing or SSH protection | `22` or actual Iran SSH port |
+| 07 | Review and confirm settings | `YES` |
+
+After confirmation, four execution stages are displayed:
+
+| 01 | 02 | 03 | 04 |
+|---|---|---|---|
+| Save configuration | Activate GRE and firewall | Check service and interface | Show installation result |
+
+- Network and installation configuration are not changed before the `YES` confirmation.
+- At least one TCP or UDP port is required; each list accepts up to 15 ports.
+- Enter only actual Xray/V2Ray inbound ports. Duplicate and invalid ports are rejected.
+- Match the port lists and MTU on both servers.
+- The Iran server's SSH port must not be included in TCP forwarding. The active SSH port is also checked when `SSH_CONNECTION` is available.
+
+## Prerequisites
+
+| Item | Requirement |
+|---|---|
+| OS | Ubuntu 22.04 / 24.04 |
+| Access | Root or sudo on both servers |
+| Network | Direct public IPv4, valid routing and a GRE-capable provider |
+| Tools | `iproute2`, `iptables`, `python3`, `systemd`, `curl`, `util-linux` |
+| Firewall | Allow IP protocol **47 (GRE)** between the two public IPs |
+
+If the required tools are missing:
+
+```bash
+sudo apt-get update && sudo apt-get install -y iproute2 iptables python3 curl util-linux
+```
+
+> [!NOTE]
+> GRE is **IP protocol 47**, not TCP/UDP port 47. GRE itself provides neither encryption nor authentication. Check both the host and provider firewalls. A VPS behind NAT requires additional configuration.
+
+## Network architecture
+
+```text
+  Client
+    |
+    | TCP/UDP inbound ports
+    v
+  Server Iran                         Server Kharaj
+  Public IP Iran                      Public IP Kharaj
+  10.200.0.2/30 <===== GRE ========> 10.200.0.1/30
+      DNAT + SNAT                          Xray
+                                           |
+                                           v
+                                        Internet
+```
+
+| Server | Tunnel address | Function |
+|---|---|---|
+| Foreign | `10.200.0.1/30` | Receives Xray connections |
+| Iran | `10.200.0.2/30` | Forwards selected inbound ports |
+
+- The Iran server forwards connections on selected inbound ports to the foreign GRE endpoint.
+- Return traffic for those connections travels back over GRE.
+- Xray on the foreign server must listen on the tunnel IP or all interfaces.
+- Xray's outbound traffic uses the foreign server's ordinary route.
+- This project does not install Xray, configure a full tunnel or TUN, or modify default or policy routes.
+
+## Management
+
+Once installed, use the `gre-2027` command to manage the tunnel.
+
+| Command | Purpose |
+|---|---|
+| `sudo gre-2027 --status` | Show service, tunnel and port status |
+| `sudo gre-2027` | Open the management menu |
+| `sudo gre-2027 --help` | Display command help |
+| `sudo gre-2027 --remove` | Remove with `DELETE` confirmation |
+
+To protect existing configuration, the installer refuses to overwrite an existing installation. To change versions or roles, back up the configuration, remove the existing installation using its own command, then install again. This will temporarily interrupt the tunnel.
+
+## Safety and configuration protection
+
+- Only selected ports are forwarded. No catch-all DNAT or firewall flushing is performed.
+- The GRE allow rule is scoped to the peer's public IP, and unrelated host firewall rules are not deleted.
+- Configuration is stored in `/etc/gre-2027/state` with permissions `600`.
+- The service starts automatically after reboot using systemd.
+- On installation failure, the installer attempts to roll back its own changes and warns if rollback is incomplete.
+- Removal targets the project's recorded rules and its associated interface and service. The previous IPv4 forwarding value is restored on Iran.
+
+> [!WARNING]
+> Preserving SSH access depends on the actual SSH port, firewall and host network. A successful local installation does not prove connectivity between the two servers. Test both VPS endpoints and their inbound ports before production use.
+
+## Troubleshooting
+
+<details>
+<summary>GRE service or interface is inactive</summary>
+
+```bash
+sudo gre-2027 --status
+sudo systemctl status gre-2027.service --no-pager
+sudo journalctl -u gre-2027.service -n 50 --no-pager
+ip -details link show gre2027
+ip -4 addr show dev gre2027
+ip -s link show gre2027
+```
+
+</details>
+
+<details>
+<summary>GRE is active, but Xray inbound connections fail</summary>
+
+```bash
+sudo iptables -S
+sudo iptables -t nat -S
+sysctl net.ipv4.ip_forward
+```
+
+Check the peer IP, provider GRE permissions, port lists, MTU and Xray's listening addresses. An `active` systemd status only indicates local activation.
+
+</details>
+
+## Testing
+
+```bash
+bash -n gre.sh
+bash tests/test-gre.sh
+```
+
+CI covers Bash syntax, input validation, SSH port exclusion, role selection, cancellation, firewall rule accounting, rollback, and simulated installation and removal. Tests do not modify the actual network of two VPS endpoints.
+
+Do not commit passwords, SSH keys, or other secrets to this public repository.
+
+---
+
+<div align="center">
+
+**GRE 2027** · [فارسی](README.md) · [Changelog](CHANGELOG.md) · [GitHub Actions](https://github.com/Mahdibr77/GRE-2027/actions)
+
+</div>
