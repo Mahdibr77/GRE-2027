@@ -11,10 +11,11 @@ jobs:
   validate:
     runs-on: ubuntu-latest
     steps:
-      - name: دریافت آخرین نسخه شاخه اصلی
-        uses: actions/checkout@v4
-        with:
-          ref: main
+      - name: دریافت فایل‌ها از شاخه اصلی
+        run: |
+          mkdir -p tests
+          curl --fail --silent --show-error --location https://raw.githubusercontent.com/Mahdibr77/GRE-2027/main/gre.sh -o gre.sh
+          curl --fail --silent --show-error --location https://raw.githubusercontent.com/Mahdibr77/GRE-2027/main/tests/test-gre.sh -o tests/test-gre.sh
       - name: بررسی نحو Bash
         run: bash -n gre.sh tests/test-gre.sh
       - name: اجرای آزمون‌ها
