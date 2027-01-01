@@ -35,4 +35,10 @@ if grep -Eq 'ip route (add|replace|del)|ip rule (add|del)' "$S"; then fail 'rout
 if grep -Eq 'DNAT.*--dport 22|--dport.*22.*DNAT' "$S"; then fail 'SSH DNAT found'; fi
 pass 'SSH isolation, limited DNAT, firewall ownership and persistence'
 
+if LC_ALL=C grep -n '[^ -~]' "$S"; then fail 'non-ASCII text found in terminal script'; fi
+grep -q "step 'Server role'" "$S" || fail 'guided installer steps missing'
+grep -q 'INSTALL SUMMARY' "$S" || fail 'installation summary missing'
+grep -q 'Server Kharaj' "$S" || fail 'Finglish role label missing'
+pass 'Finglish-only terminal UI and guided installation'
+
 printf 'All GRE 2027 tests passed.\n'
