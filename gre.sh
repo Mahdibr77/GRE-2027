@@ -72,10 +72,9 @@ install_sysctl(){
 }
 setup_tunnel(){
   if ip link show dev "$TUN" >/dev/null 2>&1; then
-    ip tunnel change "$TUN" mode gre local "$LOCAL_PUBLIC_IP" remote "$REMOTE_PUBLIC_IP" ttl 255
-  else
-    ip tunnel add "$TUN" mode gre local "$LOCAL_PUBLIC_IP" remote "$REMOTE_PUBLIC_IP" ttl 255
+    die "رابط $TUN از قبل وجود دارد اما فایل وضعیت GRE 2027 موجود نیست؛ برای جلوگیری از دست‌کاری رابط ناشناس، نصب متوقف شد."
   fi
+  ip tunnel add "$TUN" mode gre local "$LOCAL_PUBLIC_IP" remote "$REMOTE_PUBLIC_IP" ttl 255
   ip link set dev "$TUN" mtu "$MTU" up
   ip addr replace "$LOCAL_TUN_IP/30" dev "$TUN"
 }
