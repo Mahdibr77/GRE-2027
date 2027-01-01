@@ -25,7 +25,7 @@ die(){ printf '%s[ERROR ]%s %s\n' "$E" "$R" "$*" >&2; exit 1; }
 root(){ [[ $EUID -eq 0 ]] || die 'Run this command as root (sudo).'; }
 need(){ command -v "$1" >/dev/null 2>&1 || die "Required command not found: $1"; }
 banner(){ printf '\n'; printf '%s\n' '  +--------------------------------------------------+'; printf '%s\n' '  |                 G R E   2 0 2 7                  |'; printf '%s\n' '  |          SECURE TUNNEL INSTALLER & MANAGER       |'; printf '%s\n' '  +--------------------------------------------------+'; printf '\n'; }
-step(){ STEP=$((STEP+1)); printf '\\n%s[ STEP %02d/%02d ]%s %s\\n' "$C" "$STEP" "$TOTAL" "$R" "$1"; printf '  %s\\n' "$2"; }
+step(){ STEP=$((STEP+1)); printf '\n%s[ STEP %02d/%02d ]%s %s\n' "$C" "$STEP" "$TOTAL" "$R" "$1"; printf '  %s\n' "$2"; }
 ask(){ local p="$1" d="${2:-}" v; if [[ -n $d ]]; then read -r -p "$p [$d]: " v; printf '%s' "${v:-$d}"; else read -r -p "$p: " v; printf '%s' "$v"; fi; }
 valid_ip(){ python3 -c 'import ipaddress,sys; ipaddress.IPv4Address(sys.argv[1])' "$1" >/dev/null 2>&1; }
 valid_ports(){
@@ -143,36 +143,74 @@ install_config(){
   [[ ! -e $SYSCTL_FILE ]] || die "$SYSCTL_FILE already exists. It will not be overwritten."
   [[ ! -e $UNIT && ! -e $BIN ]] || die 'A service file or installation path already exists. No files were changed.'
   [[ ! -e /sys/class/net/$TUN ]] || die "Network interface $TUN already exists. It will not be modified."
+
   banner
-  STEP=0; TOTAL=7\n  step 'Server role' 'Choose whether this machine is the Iran server or the foreign server.'\n  ROLE="$(ask 'Select role (1=Server Iran, 2=Server Kharaj)' 1)"
+  info 'Pre-flight checks passed: root access, required tools and installation paths.'
+  info 'No package installation is performed. No default route or SSH configuration is changed.'
+  STEP=0
+  TOTAL=7
+
+  step 'Server role' 'Choose which side this machine represents. Install Server Kharaj first, then Server Iran.'
+  ROLE="$(ask 'Select role (1=Server Iran, 2=Server Kharaj)' 1)"
   [[ $ROLE == 1 || $ROLE == 2 ]] || die 'Invalid server role. Choose 1 or 2.'
-  step 'Public IP addresses' 'Enter this server IP first, then the peer server IP. These values identify the GRE endpoints.'\n  LOCAL_PUBLIC_IP="$(ask 'Public IP of this server')"
+
+  step 'Public IP addresses' 'Enter this server public IPv4, then the other server public IPv4. These identify the GRE endpoints.'
+  LOCAL_PUBLIC_IP="$(ask 'Public IP of this server')"
   REMOTE_PUBLIC_IP="$(ask 'Public IP of the other server')"
   valid_ip "$LOCAL_PUBLIC_IP" || die 'This server public IPv4 address is invalid.'
   valid_ip "$REMOTE_PUBLIC_IP" || die 'Peer server public IPv4 address is invalid.'
   [[ $LOCAL_PUBLIC_IP != "$REMOTE_PUBLIC_IP" ]] || die 'Both public IP addresses are identical.'
   WAN_IF="$(wan_for "$REMOTE_PUBLIC_IP")"
   [[ -n $WAN_IF ]] || die 'Could not detect the network interface used to reach the peer server.'
-  step 'Tunnel MTU' 'MTU controls packet size inside GRE. The recommended default is 1400 for safer encapsulation.'\n  MTU="$(ask 'Tunnel MTU' "$MTU_DEFAULT")"
+
+  step 'Tunnel MTU' 'MTU controls packet size inside GRE. The recommended default is 1400 to reduce fragmentation risk.'
+  MTU="$(ask 'Tunnel MTU' "$MTU_DEFAULT")"
   [[ $MTU =~ ^[0-9]+$ ]] && (( MTU >= 576 && MTU <= 9000 )) || die 'MTU must be between 576 and 9000.'
-  step 'V2Ray TCP ports' 'Enter only the TCP inbound ports used by Xray on the foreign server. Do not add the SSH port.'\n  TCP_PORTS="$(ask 'V2Ray TCP inbound ports (example: 443,8443; blank=none)')"
-  step 'V2Ray UDP ports' 'UDP is optional. Leave this empty unless your Xray inbound actually needs UDP forwarding.'\n  UDP_PORTS="$(ask 'V2Ray UDP inbound ports (optional; blank=none)')"
+
+  step 'V2Ray TCP ports' 'Enter only TCP inbound ports configured in Xray on Server Kharaj. Never include the SSH port.'
+  TCP_PORTS="$(ask 'V2Ray TCP inbound ports (example: 443,8443; blank=none)')"
   valid_ports "$TCP_PORTS" || die 'Invalid TCP port list. Use comma-separated ports, up to 15 entries.'
+
+  step 'V2Ray UDP ports' 'UDP is optional. Leave blank unless your Xray inbound actually requires UDP forwarding.'
+  UDP_PORTS="$(ask 'V2Ray UDP inbound ports (optional; blank=none)')"
   valid_ports "$UDP_PORTS" || die 'Invalid UDP port list. Use comma-separated ports, up to 15 entries.'
+
   if [[ $ROLE == 1 ]]; then
-    step 'SSH protection' 'Set the Iran server SSH port. GRE 2027 blocks this port from being added to the forwarded TCP list.'\n    LOCAL_TUN_IP=$IRAN_TUN; REMOTE_TUN_IP=$FOREIGN_TUN
+    step 'SSH protection' 'Enter the SSH port currently used to manage Server Iran. GRE 2027 will reject it if it appears in the TCP list.'
+    LOCAL_TUN_IP=$IRAN_TUN
+    REMOTE_TUN_IP=$FOREIGN_TUN
     SSH_PORT="$(ask 'SSH port on Server Iran' 22)"
     [[ $SSH_PORT =~ ^[0-9]+$ ]] && (( SSH_PORT >= 1 && SSH_PORT <= 65535 )) || die 'Invalid SSH port.'
     if contains_port "$TCP_PORTS" "$SSH_PORT"; then die 'SSH port cannot be included in the GRE TCP forwarding list.'; fi
   else
-    LOCAL_TUN_IP=$FOREIGN_TUN; REMOTE_TUN_IP=$IRAN_TUN; SSH_PORT=''
+    step 'Tunnel addressing' 'Server Kharaj uses 10.200.0.1/30. Server Iran will use 10.200.0.2/30.'
+    LOCAL_TUN_IP=$FOREIGN_TUN
+    REMOTE_TUN_IP=$IRAN_TUN
+    SSH_PORT=''
   fi
+
   ORIG_FORWARD="$(sysctl -n net.ipv4.ip_forward)"
   [[ $ORIG_FORWARD == 0 || $ORIG_FORWARD == 1 ]] || die 'Unexpected IPv4 forwarding value.'
-  step 'Review and confirmation' 'Review every value before applying network and firewall changes. Default Route and SSH settings are not modified.'\n  warn 'Only the selected V2Ray ports will be forwarded. SSH is excluded.'
-  info "WAN interface: $WAN_IF | GRE address: $LOCAL_TUN_IP/30 | MTU: $MTU"
-  printf '\\n  +---------------------- INSTALL SUMMARY ----------------------+\\n'\n  printf '  Role             : %s\\n' "$([[ $ROLE == 1 ]] && echo 'Server Iran' || echo 'Server Kharaj')"\n  printf '  Local public IP  : %s\\n' "$LOCAL_PUBLIC_IP"\n  printf '  Peer public IP   : %s\\n' "$REMOTE_PUBLIC_IP"\n  printf '  WAN interface    : %s\\n' "$WAN_IF"\n  printf '  GRE local IP     : %s/30\\n' "$LOCAL_TUN_IP"\n  printf '  TCP ports        : %s\\n' "${TCP_PORTS:-none}"\n  printf '  UDP ports        : %s\\n' "${UDP_PORTS:-none}"\n  printf '  SSH port         : %s\\n' "${SSH_PORT:-not applicable}"\n  printf '  MTU              : %s\\n' "$MTU"\n  printf '  Default Route    : unchanged\\n'\n  printf '  +-------------------------------------------------------------+\\n\\n'\n  read -r -p 'Type YES to apply these settings: ' confirm
+
+  step 'Review and confirmation' 'Check the summary carefully. Network and firewall changes begin only after you type YES.'
+  warn 'Only selected V2Ray ports will be forwarded. SSH and Default Route are excluded.'
+  printf '\n  +---------------------- INSTALL SUMMARY ----------------------+\n'
+  printf '  Role             : %s\n' "$([[ $ROLE == 1 ]] && echo 'Server Iran' || echo 'Server Kharaj')"
+  printf '  Local public IP  : %s\n' "$LOCAL_PUBLIC_IP"
+  printf '  Peer public IP   : %s\n' "$REMOTE_PUBLIC_IP"
+  printf '  WAN interface    : %s\n' "$WAN_IF"
+  printf '  GRE local IP     : %s/30\n' "$LOCAL_TUN_IP"
+  printf '  TCP ports        : %s\n' "${TCP_PORTS:-none}"
+  printf '  UDP ports        : %s\n' "${UDP_PORTS:-none}"
+  printf '  SSH port         : %s\n' "${SSH_PORT:-not applicable}"
+  printf '  MTU              : %s\n' "$MTU"
+  printf '  Default Route    : unchanged\n'
+  printf '  SSH config       : unchanged\n'
+  printf '  +-------------------------------------------------------------+\n\n'
+  read -r -p 'Type YES to apply these settings: ' confirm
   [[ $confirm == YES ]] || die 'Installation cancelled. No network changes were applied.'
+
+  info 'Saving configuration and creating the systemd service...'
   save_state
   install -m 0755 "$0" "$BIN"
   cat > "$UNIT" <<EOF_UNIT
@@ -191,6 +229,8 @@ WantedBy=multi-user.target
 EOF_UNIT
   chmod 644 "$UNIT"
   systemctl daemon-reload
+
+  info 'Applying GRE interface and selected firewall rules...'
   if ! "$BIN" --apply; then
     remove_rules || true
     ip tunnel del "$TUN" 2>/dev/null || true
@@ -201,6 +241,7 @@ EOF_UNIT
   fi
   systemctl enable gre-2027.service >/dev/null
   ok 'Installation completed. GRE service is enabled at boot.'
+  info 'Next step: run the installer on the other server using the matching peer IPs and port lists.'
 }
 status(){
   root; banner
@@ -231,7 +272,7 @@ main(){
     --status) status;;
     --remove) remove_config;;
     --help|-h) banner; echo 'sudo bash gre.sh --install | --status | --remove';;
-    '') banner; printf '1) نصب\n2) وضعیت\n3) حذف\n'; read -r -p 'انتخاب: ' n; case "$n" in 1) install_config;; 2) status;; 3) remove_config;; *) die 'انتخاب نامعتبر است.';; esac;;
+    '') banner; printf '  [1] Install GRE tunnel\n  [2] Show tunnel status\n  [3] Remove GRE 2027\n'; read -r -p 'Select an option: ' n; case "$n" in 1) install_config;; 2) status;; 3) remove_config;; *) die 'Invalid menu option.';; esac;;
     *) die 'Unknown option. Run --help for usage.';;
   esac
 }
