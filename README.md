@@ -1,132 +1,212 @@
+<div align="center">
+
 # GRE 2027
-## Secure GRE Tunnel Manager
 
-GRE 2027 baraye ijad-e yek GRE tunnel beyn-e do Linux server tarahi shode ast. In version faghat port-haye entekhab shode V2Ray/Xray inbound ra forward mikonad va SSH va Default Route ra dast-nazade negah midarad.
+**Tunnel Manager · Server Kharaj ↔ Server Iran**
 
-### Vizhegi-ha
-- Installer-e rahnamayi shode ba prompt-haye Finglish
-- Banner-e terminal, rangbandi va status-haye INFO / MOVAFAGH / HOSHDAR / KHATA
-- 7 marhale ba tozih ghabl az har voroodi
-- Namayesh-e kholase-ye kamel ghabl az ejraye taghirat
-- Forward faghat baraye TCP/UDP port-haye entekhab shode
-- Jologiri az forward shodan-e port-e SSH dar Server Iran
-- Bedoon-e taghir-e Default Route va Policy Route
-- Mahdood kardan-e GRE bar asas IP public-e server-e moghabel
-- Hazf-e hadafmand-e faghat ghavanin-e firewall-e sabt shode tavasot GRE 2027
-- Ejraye khodkar ba systemd pas az reboot
-- Bazgardani-e meghdar-e ghabli IPv4 forwarding dar zaman-e hazf
+Nasb-e GRE tunnel ba yek dastoor, rahnamaye Finglish va forwarding-e port-haye entekhab shode.
 
-### Pishniaz-ha
-- Ubuntu 22.04 ya 24.04
-- Dastresi root rooye har do server
-- Abzarhaye `iproute2`, `iptables`, `python3`, `systemd`, `curl`
-- IP public-e IPv4 baraye har do server
-- Firewall-e provider bayad **IP protocol 47 (GRE)** ra beyn-e do IP public mojaz konad
+[![Tests](https://github.com/Mahdibr77/GRE-2027/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/Mahdibr77/GRE-2027/actions/workflows/test.yml)
+![Ubuntu](https://img.shields.io/badge/Ubuntu-22.04%20%7C%2024.04-E95420?logo=ubuntu&logoColor=white)
+![Bash](https://img.shields.io/badge/Bash-Installer-4EAA25?logo=gnubash&logoColor=white)
 
-> GRE yek IP protocol ba shomare 47 ast; TCP port 47 ya UDP port 47 nist. Dar panel-e provider bayad khod-e protocol GRE ra allow konid.
+[**Nasb**](#nasb-ba-yek-dastoor) · [Marhale-ha](#marhale-haye-nasb) · [Modiriat](#modiriat) · [Troubleshooting](#troubleshooting)
 
-### Nasb ba yek dastoor
+</div>
 
-In dastoor ra rooye har server ejra konid. Script ra az branch-e `main` download mikonad, installer-e rahnamayi shode ra ejra mikonad va dar payan file-e movaghat ra pak mikonad:
+---
 
-~~~bash
+## Nasb ba yek dastoor
+
+In dastoor ra aval rooye **Server Kharaj** va sepas rooye **Server Iran** ejra konid. Installer-e akharin version az branch-e `main` download mishavad va file-e movaghat dar payan pak mishavad.
+
+```bash
 sudo bash -c 'set -Eeuo pipefail; f="$(mktemp)"; trap '\''rm -f "$f"'\'' EXIT; curl -fsSL https://raw.githubusercontent.com/Mahdibr77/GRE-2027/main/gre.sh -o "$f"; chmod 700 "$f"; "$f" --install'
-~~~
+```
 
-**Tartib-e pishnahadi:**
-1. Aval rooye **Server Kharaj** ejra konid va role `2` ra entekhab konid.
-2. Sepas rooye **Server Iran** ejra konid va role `1` ra entekhab konid.
-3. IP public, list-e port-ha va MTU bayad beyn-e har do server motabegh bashad.
+> [!IMPORTANT]
+> Script-e public ra ghabl az ejraye root check konid. Baraye server-e remote, console-e rescue-e provider ra dar dastres dashte bashid. Installer package nasb nemikonad va hargez default route ra avaz nemikonad.
 
-### Marhale-haye installer
+<table>
+<tr>
+<td width="50%" valign="top">
 
-| Marhale | Voroodi | Che meghdari vared konim? |
-|---|---|---|
-| 1 | Server role | `1` baraye Server Iran, `2` baraye Server Kharaj |
-| 2 | Public IP | Aval IP public-e hamin server, sepas IP public-e server-e moghabel |
-| 3 | MTU | Meghdar-e pishfarz `1400` ra negah darid, magar inke dalil-e test shode baraye taghir dashte bashid |
-| 4 | TCP ports | Faghat TCP inbound port-haye Xray, mesle `443,8443` |
-| 5 | UDP ports | Ekhtiari; agar inbound-e Xray UDP niaz nadarad khali bezarid |
-| 6 | SSH / Tunnel IP | Dar Server Iran port-e vagheyi SSH ra vared konid; dar Server Kharaj address-e tunnel namayesh dade mishavad |
-| 7 | Review | Kholase ra check konid va baraye ejra `YES` vared konid |
+### 1. Server Kharaj
 
-### Rahnamaye port-ha
+- Gozine `1` ra entekhab konid.
+- IP public-e Kharaj va IP public-e Iran ra vared konid.
+- Port-haye inbound Xray ra tarif konid.
+- Kholase ra check konid va `YES` bezanid.
 
-- List-e TCP/UDP V2Ray bayad rooye har do server yeksan vared shavad.
-- Faghat port-hayi ra vared konid ke vaghean dar Xray Server Kharaj be onvan-e inbound tarif shode-and.
-- Port-e SSH ra be list-e TCP ezafe nakonid. Installer-e Server Iran in ta'aroz ra rad mikonad.
-- UDP ra faghat vaghti vared konid ke inbound-e Xray be UDP niaz dashte bashad.
-- Hadaksar 15 port dar har list ghabool mishavad.
+</td>
+<td width="50%" valign="top">
 
-Mesal:
-~~~text
-TCP ports: 443,8443
-UDP ports: (agar niaz nist khali)
-SSH port on Server Iran: 22
-~~~
+### 2. Server Iran
 
-### GRE tunnel address-ha
+- Gozine `2` ra entekhab konid.
+- IP public-e Iran va IP public-e Kharaj ra vared konid.
+- Haman port-ha va MTU ra vared konid.
+- Port-e SSH ra daghigh vared konid va `YES` bezanid.
 
-| Server | GRE address |
+</td>
+</tr>
+</table>
+
+## Namaye installer
+
+```text
+  +----------------------------------------------------------+
+  |  G R E   /   2 0 2 7                                     |
+  |  Tunnel Manager  |  Kharaj <--> Iran                     |
+  +----------------------------------------------------------+
+
+  MARHALE 01/07  [#------]  Entekhab-e noe server
+  ----------------------------------------------------------
+  Aval Server Kharaj ra nasb konid, sepas Server Iran.
+
+  1: Server Kharaj  (pishnahadi baraye shoroo)
+  2: Server Iran
+  0: Khorooj
+
+  > Entekhab:
+```
+
+Terminal dar halat-e TTY rangbandi darad. Har marhale tozih, progress va natije-ye khodash ra neshan midahad. Baraye terminal-e bedoon rang, `NO_COLOR=1` ghabel-e estefade ast.
+
+## Marhale-haye nasb
+
+| Marhale | Che kari anjam mishavad? | Meghdar-e mesal |
+|:---:|---|---|
+| 01 | Entekhab-e noe server | `1` Kharaj / `2` Iran |
+| 02 | IP public-e hamin server va peer | IP-haye vagheyi VPS |
+| 03 | MTU tunnel | `1400` (pishfarz) |
+| 04 | Port-haye TCP inbound | `443,8443` |
+| 05 | Port-haye UDP inbound | Khali agar niaz nist |
+| 06 | Address-dehi tunnel / mohafezat-e SSH | `22` ya port-e vagheyi SSH dar Iran |
+| 07 | Kholase va taeed-e tanzimat | `YES` |
+
+Pas az taeed, installer 4 marhale-ye ejra ra namayesh midahad:
+
+| 01 | 02 | 03 | 04 |
+|---|---|---|---|
+| Zakhire config | Faal-sazi GRE va firewall | Barresi service va interface | Natije-ye nasb |
+
+- Pish az `YES`, config va network dastkari nemishavand.
+- Hadaghal yek port TCP ya UDP lazem ast; hadaksar 15 port dar har list.
+- Faghat port-haye vagheyi Xray/V2Ray ra vared konid. Port-haye tekrar shode ya namotabar rad mishavand.
+- TCP/UDP port-ha va MTU dar har do server yeksan bashand.
+- Port-e SSH Server Iran nabayad dar TCP forwarding bashad. Agar `SSH_CONNECTION` dar environment mojood bashad, port-e faal ham check mishavad.
+
+## Pishniaz-ha
+
+| Mored | Niaz |
 |---|---|
-| Server Kharaj | `10.200.0.1/30` |
-| Server Iran | `10.200.0.2/30` |
+| OS | Ubuntu 22.04 / 24.04 |
+| Dastresi | root ya sudo dar har do server |
+| Network | IPv4 public-e mostaghim, routing-e sahih, GRE-capable provider |
+| Tools | `iproute2`, `iptables`, `python3`, `systemd`, `curl`, `util-linux` |
+| Firewall | IP protocol **47 (GRE)** beyn-e IP public-e har do server |
 
-### Dastoorhaye modiriat
+Agar abzarha nasb nistand:
 
-Agar file-e `gre.sh` rooye server mojood ast:
+```bash
+sudo apt-get update && sudo apt-get install -y iproute2 iptables python3 curl util-linux
+```
 
-~~~bash
-sudo bash gre.sh --status
-sudo bash gre.sh --remove
-sudo bash gre.sh --help
-~~~
+> [!NOTE]
+> GRE **IP protocol 47** ast, na TCP/UDP port 47. GRE be tanhayi encryption ya authentication nemidahad. Mojaz boodan-e GRE dar firewall-e provider va host ra check konid. VPS-e posht-e NAT niyaz be tanzimat-e ezafi darad.
 
-Baraye hazf, kalame-ye `DELETE` darkhast mishavad. Faghat ghavanin-e sabt shode tavasot GRE 2027 hazf mishavand. Tunnel va service-e marboot hazf mishavand va IPv4 forwarding dar Server Iran be meghdar-e ghabli bazmigardad.
+## Shekl-e network
 
-### Esteghlal-e SSH va routing
+```text
+  Client
+    |
+    | TCP/UDP inbound ports
+    v
+  Server Iran                         Server Kharaj
+  Public IP Iran                      Public IP Kharaj
+  10.200.0.2/30 <===== GRE ========> 10.200.0.1/30
+      DNAT + SNAT                          Xray
+                                           |
+                                           v
+                                        Internet
+```
 
-- Hich DNAT baraye SSH sakhte nemishavad.
-- Faghat port-haye TCP/UDP entekhab shode forward mishavand.
-- Port-e SSH dar Server Iran ba list-e TCP moghayese mishavad va dar soorat-e ta'aroz nasb rad mishavad.
-- Default Route va Policy Route taghir nemikonand.
-- Firewall chain-ha flush nemishavand va ghavanin-e gheiremarboot hazf nemishavand.
-- GRE faghat az IP public-e peer-e tarif shode ghabool mishavad.
+- Server Iran port-haye entekhab shode ra be GRE endpoint-e Kharaj forward mikonad.
+- Return traffic-e haman connection az GRE bazmigardad.
+- Xray dar Server Kharaj bayad rooye IP tunnel ya hame-ye interface-ha listen konad.
+- Outbound traffic-e Xray az route-e mamooli Server Kharaj estefade mikonad.
+- In script Xray ra nasb nemikonad, full-tunnel/TUN nist va default route ya policy route ra avaz nemikonad.
 
-In design khatar-e ghat shodan-e SSH be dalil-e DNAT-e koli ya taghir-e route ra kam mikonad. Ba in hal, voroodi-e eshtebah-e IP/port, firewall-e provider, ghavanin-e gheiremarboot-e host ya outage-e shabake hanooz mitavanad dastresi ra mokhtal konad. Ghabl az taghirat-e remote, console-e emergency VPS ra dar dastres dashte bashid.
+## Modiriat
 
-### Raftar-e network
+Pas az nasb, dastoor-e `gre-2027` dar server dar dastres ast:
 
-- Server Iran faghat port-haye entekhab shode ra be GRE endpoint-e Server Kharaj DNAT mikonad.
-- Return traffic az masir-e GRE bazmigardad.
-- Server Kharaj faghat port-haye entekhab shode az peer-e GRE ra allow mikonad.
-- Outbound traffic-e Xray rooye Server Kharaj az routing-e mamooli-e hamin server estefade mikonad.
-- In design inbound-haye V2Ray/Xray ra forward mikonad; tamami traffic-e operating system ra az GRE rad nemikonad va TUN/transparent proxy ra tanzim nemikonad.
+| Dastoor | Amalkard |
+|---|---|
+| `sudo gre-2027 --status` | Vaziyat-e service, tunnel va port-ha |
+| `sudo gre-2027 --remove` | Hazf ba taeed-e `DELETE` |
+| `sudo gre-2027 --help` | Rahnamaye dastoorha |
+| `sudo gre-2027` | Namayesh-e menu |
 
-### Troubleshooting
+Installer baraye hefz-e config-e ghabli, nasb rooye nasb-e mojood ra rad mikonad. Baraye taghir-e version ya role, aval config ra zakhire konid, nasb-e ghabli ra ba dastoor-e khodash hazf konid va sepas nasb-e jadid ra anjam dahid. In kar ghat-e movaghat dar tunnel darad.
 
-~~~bash
+## Network safety
+
+- Forwarding faghat baraye port-haye entekhab shode; DNAT-e koli ya firewall flush anjam nemishavad.
+- Rule-e GRE ba IP public-e peer mahdood mishavad; rule-haye digar-e host tavasot in installer pak nemishavand.
+- State dar `/etc/gre-2027/state` ba permission-e `600` zakhire mishavad.
+- Service ba systemd pas az reboot dobare start mishavad.
+- Dar soorat-e khata dar nasb, installer talash mikonad taghirat-e khodash ra rollback konad; agar kamel nabashad hoshdar midahad.
+- Hazf faghat rule-haye sabt shode va interface/service-e hamin project ra darbar migirad. IPv4 forwarding dar Iran be meghdar-e ghabli bargardande mishavad.
+
+> [!WARNING]
+> Hifz-e dastresi SSH be port-e vagheyi SSH, firewall va network-e host vabaste ast. Nasb-e local-e movafagh be mani-ye ertebat-e test shode beyn-e do VPS nist. Ghabl az production, har do server va inbound-ha ra test konid.
+
+## Troubleshooting
+
+<details>
+<summary><strong>Service ya interface GRE faal nist</strong></summary>
+
+```bash
+sudo gre-2027 --status
+sudo systemctl status gre-2027.service --no-pager
+sudo journalctl -u gre-2027.service -n 50 --no-pager
 ip -details link show gre2027
 ip -4 addr show dev gre2027
 ip -s link show gre2027
-ip route get PEER_PUBLIC_IP
-systemctl status gre-2027.service --no-pager
-iptables -S
-iptables -t nat -S
+```
+
+</details>
+
+<details>
+<summary><strong>GRE faal ast vali inbound vasl nemishavad</strong></summary>
+
+```bash
+sudo iptables -S
+sudo iptables -t nat -S
 sysctl net.ipv4.ip_forward
-~~~
+```
 
-Firewall-e provider va mojaz boodan-e IP protocol 47 dar har do jahate ersal ra ham check konid.
+IP peer, protocol GRE dar provider, port-ha, MTU va listen-e Xray ra check konid. Vaziyat-e `active` dar systemd faghat nasb-e local ra neshan midahad.
 
-### Test-ha
+</details>
 
-~~~bash
+## Test-ha
+
+```bash
 bash -n gre.sh
 bash tests/test-gre.sh
-~~~
+```
 
-GitHub Actions baraye push va pull request test-e syntax va static safety ra ejra mikonad. In test-ha jaygozin-e test-e vagheyi beyn-e har do VPS nistand.
+CI syntax, input validation, SSH exclusion, role mapping, cancellation, firewall rule accounting, rollback va nasb/hazf dar host-e mock ra barresi mikonad. Test-ha network-e vagheyi do VPS ra taghir nemidahand.
 
-### Security
+Secret, SSH key, password ya config-e khosoosi ra dar repository-e public commit nakonid.
 
-Password, private SSH key, etela'at-e panel ya secret-haye digar ra dar repository-e public commit nakonid. Baraye baznashr-e code, license-e monaseb ezafe konid.
+---
+
+<div align="center">
+
+**GRE 2027** · [Changelog](CHANGELOG.md) · [GitHub Actions](https://github.com/Mahdibr77/GRE-2027/actions)
+
+</div>

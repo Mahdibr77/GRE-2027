@@ -1,9 +1,9 @@
-name: آزمون GRE 2027
+name: GRE 2027 validation
 on:
   push:
-    branches: [ main ]
+    branches: [main, "hardening/**"]
   pull_request:
-    branches: [ main ]
+    branches: [main]
   workflow_dispatch:
 permissions:
   contents: read
@@ -11,12 +11,17 @@ jobs:
   validate:
     runs-on: ubuntu-latest
     steps:
-      - name: دریافت فایل‌ها از شاخه اصلی
+      - name: Download source at the tested commit
         run: |
-          mkdir -p tests
-          curl --fail --silent --show-error --location https://raw.githubusercontent.com/Mahdibr77/GRE-2027/main/gre.sh -o gre.sh
-          curl --fail --silent --show-error --location https://raw.githubusercontent.com/Mahdibr77/GRE-2027/main/tests/test-gre.sh -o tests/test-gre.sh
-      - name: بررسی نحو Bash
-        run: bash -n gre.sh tests/test-gre.sh
-      - name: اجرای آزمون‌ها
+          curl -fsSL "https://api.github.com/repos/Mahdibr77/GRE-2027/tarball/${GITHUB_SHA}" -o source.tar.gz
+          mkdir source
+          tar -xzf source.tar.gz -C source --strip-components=1
+      - name: Bash syntax
+        working-directory: source
+        run: |
+          bash -n gre.sh
+          bash -n tests/test-gre.sh
+          bash -n tests/test-installer.sh
+      - name: GRE behavior and safety checks
+        working-directory: source
         run: bash tests/test-gre.sh

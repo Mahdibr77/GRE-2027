@@ -28,7 +28,7 @@ grep -q 'contains_port "$TCP_PORTS" "$SSH_PORT"' "$S" || fail 'SSH exclusion val
 grep -q 'iptables -w -t "$table" -C' "$S" || fail 'idempotent rule check missing'
 grep -q 'iptables -w -t "$table" -D' "$S" || fail 'targeted rule deletion missing'
 grep -q 'REMOTE_PUBLIC_IP" -d "$LOCAL_PUBLIC_IP" -p 47' "$S" || fail 'GRE peer restriction missing'
-grep -q 'systemctl enable gre-2027.service' "$S" || fail 'boot persistence missing'
+grep -q 'systemctl enable --now gre-2027.service' "$S" || fail 'boot persistence missing'
 grep -q 'ORIG_FORWARD' "$S" || fail 'previous forwarding state not saved'
 if grep -Eq 'iptables[^#]* -F([[:space:]]|$)' "$S"; then fail 'firewall flush command found'; fi
 if grep -Eq 'ip route (add|replace|del)|ip rule (add|del)' "$S"; then fail 'route mutation found'; fi
@@ -41,4 +41,18 @@ grep -q 'KHOLASE NASB' "$S" || fail 'installation summary missing'
 grep -q 'Server Kharaj' "$S" || fail 'Finglish role label missing'
 pass 'Finglish-only terminal UI and guided installation'
 
-printf 'All GRE 2027 tests passed.\n'
+
+# Arithmetic and input regression tests.
+[[ $(normalize_ports 00022,00443) == 22,443 ]] || fail 'port canonicalization'
+contains_port "$(normalize_ports 00022,443)" "$(decimal 00022 1 65535)" || fail 'zero-padded SSH bypass'
+for bad in 9999999999999999999999999 80,080 22,22 00000 65536 80,; do
+  if valid_ports "$bad"; then fail "invalid port accepted: $bad"; fi
+done
+[[ $(decimal 00800 576 9000) == 800 ]] || fail 'zero-padded MTU'
+if decimal 9999999999999999 576 9000; then fail 'overflow accepted'; fi
+pass 'canonical numeric inputs, duplicate rejection and overflow protection'
+
+# Assert output visually and behaviorally using an isolated mock host.
+bash "$ROOT/tests/test-installer.sh"
+
+printf "All GRE 2027 tests passed.\n"

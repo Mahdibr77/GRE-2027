@@ -1,5 +1,14 @@
 # GRE 2027 - Changelog
 
+## Installer refresh va bug fix
+- Menu: 1 Server Kharaj, 2 Server Iran, 0 Khorooj. Role-haye config-e ghabli taghir nakardand.
+- Banner-e morattab, progress-e 7 marhale, kholase va 4 marhale-ye ejra.
+- Canonical decimal port/MTU; jologiri az zero-padding bypass, overflow va port-e tekrari.
+- Barresi start-e service va interface; rollback dar khata-ye nasb va jologiri az nasb-e hamzaman.
+- Sabt-e yekbare rule-ha, hazf-e mahdood va SNAT faghat baraye connection-haye DNAT.
+- README baztarahi shod; CI revision-e khodash ra test mikonad.
+- Test-e mock baraye har do role, laghv, EOF, SSH conflict, install/remove va rollback.
+
 ## Installer UI va rahnamaye nasb
 - Tamam-e prompt-ha va payam-haye terminal be Finglish tabdil shodand.
 - Banner-e terminal va status-haye INFO, MOVAFAGH, HOSHDAR va KHATA yekdast shodand.
