@@ -90,8 +90,8 @@ setup_iran(){
 }
 setup_foreign(){
   setup_common
-  rule filter FORWARD -i "$TUN" -o "$WAN_IF" -s "$LOCAL_TUN_IP" -j ACCEPT
-  rule filter FORWARD -i "$WAN_IF" -o "$TUN" -d "$LOCAL_TUN_IP" -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
+  rule filter FORWARD -i "$TUN" -o "$WAN_IF" -s "$REMOTE_TUN_IP" -j ACCEPT
+  rule filter FORWARD -i "$WAN_IF" -o "$TUN" -d "$REMOTE_TUN_IP" -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
   rule nat POSTROUTING -s "$NET" -o "$WAN_IF" -j MASQUERADE
 }
 install(){
@@ -148,8 +148,8 @@ remove(){
     unrule filter FORWARD -i "$WAN_IF" -o "$TUN" -d "$REMOTE_TUN_IP" -j ACCEPT
     unrule filter FORWARD -i "$TUN" -o "$WAN_IF" -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
   else
-    unrule filter FORWARD -i "$TUN" -o "$WAN_IF" -s "$LOCAL_TUN_IP" -j ACCEPT
-    unrule filter FORWARD -i "$WAN_IF" -o "$TUN" -d "$LOCAL_TUN_IP" -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
+    unrule filter FORWARD -i "$TUN" -o "$WAN_IF" -s "$REMOTE_TUN_IP" -j ACCEPT
+    unrule filter FORWARD -i "$WAN_IF" -o "$TUN" -d "$REMOTE_TUN_IP" -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
     unrule nat POSTROUTING -s "$NET" -o "$WAN_IF" -j MASQUERADE
   fi
   ip tunnel del "$TUN" 2>/dev/null || true
