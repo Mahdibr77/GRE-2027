@@ -1,17 +1,26 @@
-# تغییرات GRE 2027
+# GRE 2027 - Changelog
 
-## نسخه بهینه‌سازی‌شده
-- حذف DNAT عمومی و انتقال فقط پورت‌های TCP/UDP انتخاب‌شده.
-- جلوگیری از انتقال پورت SSH ایران؛ نصب در صورت انتخاب SSH در فهرست TCP متوقف می‌شود.
-- عدم تغییر Default Route و عدم افزودن Policy Route.
-- محدودکردن پذیرش GRE به IP عمومی همتای تعریف‌شده.
-- ثبت و حذف هدفمند قوانین فایروالی متعلق به اسکریپت.
-- جلوگیری از تکرار قوانین هنگام اعمال مجدد.
-- جلوگیری از بازنویسی فایل‌های sysctl، سرویس یا مسیر نصب موجود.
-- ذخیره و بازیابی مقدار قبلی IPv4 forwarding روی سرور ایران.
-- افزودن سرویس systemd برای اعمال مجدد تنظیمات پس از reboot.
-- افزودن اعتبارسنجی IP، پورت‌ها و MTU.
-- افزودن آزمون‌های ایستا و GitHub Actions.
+## Installer UI and guided setup
+- Replaced Persian-script terminal messages with Finglish and clear English technical labels.
+- Added a professional ASCII terminal banner and consistent INFO, OK, WARN and ERROR states.
+- Added a 7-step guided installation flow with an explanation before each input.
+- Added a pre-install summary showing role, public IPs, WAN interface, GRE address, ports, SSH port and MTU.
+- Added explicit YES confirmation before applying network and firewall changes.
+- Added clear progress messages during configuration, service creation and tunnel activation.
+- Rewrote README in Finglish with a one-command installer and a step-by-step explanation.
 
-## محدودیت آزمون
-آزمون‌های خودکار، نحو Bash و کنترل‌های ایستای امنیتی را بررسی می‌کنند. تست end-to-end روی دو VPS واقعی، بررسی مسیر پاسخ، فایروال ارائه‌دهنده و حفظ SSH باید پیش از استفاده عملی انجام شود.
+## Network safety
+- Keeps SSH outside the forwarded TCP port list.
+- Uses selected TCP/UDP ports only; no catch-all DNAT.
+- Does not change the default route or add policy routes.
+- Restricts GRE input to the configured peer public IP.
+- Removes only firewall rules recorded by GRE 2027.
+- Restores the previous IPv4 forwarding value on Server Iran during removal.
+
+## Validation
+- Bash syntax check passed.
+- GRE static safety tests passed.
+- Finglish-only terminal output check passed.
+- GitHub Actions completed successfully on main.
+
+End-to-end testing on both production VPS instances is still required before deployment.
