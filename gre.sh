@@ -42,7 +42,7 @@ wan_for(){
 }
 rule(){
   local table="$1"; shift
-  iptables -w -t "$table" -C "$@" >/dev/null 2>&1 || iptables -w -t "$table" -A "$@"
+  iptables -w -t "$table" -C "$@" >/dev/null 2>&1 || iptables -w -t "$table" -I "$@"
 }
 unrule(){
   local table="$1"; shift
@@ -66,7 +66,7 @@ install_sysctl(){
   sysctl --system >/dev/null
 }
 setup_tunnel(){
-  if ip tunnel show "$TUN" >/dev/null 2>&1; then
+  if ip link show dev "$TUN" >/dev/null 2>&1; then
     ip tunnel change "$TUN" mode gre local "$LOCAL_PUBLIC_IP" remote "$REMOTE_PUBLIC_IP" ttl 255
   else
     ip tunnel add "$TUN" mode gre local "$LOCAL_PUBLIC_IP" remote "$REMOTE_PUBLIC_IP" ttl 255
