@@ -106,11 +106,11 @@ tunnel_up(){
 }
 apply_iran(){
   if [[ -n $TCP_PORTS ]]; then
-    add_rule nat PREROUTING -i "$WAN_IF" -p tcp -m multiport --dports "$TCP_PORTS" -j DNAT --to-destination "$REMOTE_TUN_IP"
+    add_rule nat PREROUTING -i "$WAN_IF" -d "$LOCAL_PUBLIC_IP" -p tcp -m multiport --dports "$TCP_PORTS" -j DNAT --to-destination "$REMOTE_TUN_IP"
     add_rule filter FORWARD -i "$WAN_IF" -o "$TUN" -p tcp -d "$REMOTE_TUN_IP" -m multiport --dports "$TCP_PORTS" -j ACCEPT
   fi
   if [[ -n $UDP_PORTS ]]; then
-    add_rule nat PREROUTING -i "$WAN_IF" -p udp -m multiport --dports "$UDP_PORTS" -j DNAT --to-destination "$REMOTE_TUN_IP"
+    add_rule nat PREROUTING -i "$WAN_IF" -d "$LOCAL_PUBLIC_IP" -p udp -m multiport --dports "$UDP_PORTS" -j DNAT --to-destination "$REMOTE_TUN_IP"
     add_rule filter FORWARD -i "$WAN_IF" -o "$TUN" -p udp -d "$REMOTE_TUN_IP" -m multiport --dports "$UDP_PORTS" -j ACCEPT
   fi
   add_rule nat POSTROUTING -o "$TUN" -d "$REMOTE_TUN_IP" -j MASQUERADE
@@ -162,7 +162,7 @@ install_config(){
     LOCAL_TUN_IP=$IRAN_TUN; REMOTE_TUN_IP=$FOREIGN_TUN
     SSH_PORT="$(ask 'پورت SSH سرور ایران' 22)"
     [[ $SSH_PORT =~ ^[0-9]+$ ]] && (( SSH_PORT >= 1 && SSH_PORT <= 65535 )) || die 'پورت SSH نامعتبر است.'
-    contains_port "$TCP_PORTS" "$SSH_PORT" && die 'پورت SSH را نمی‌توان در فهرست TCP تونل قرار داد.'
+    if contains_port "$TCP_PORTS" "$SSH_PORT"; then die 'پورت SSH را نمی‌توان در فهرست TCP تونل قرار داد.'; fi
   else
     LOCAL_TUN_IP=$FOREIGN_TUN; REMOTE_TUN_IP=$IRAN_TUN; SSH_PORT=''
   fi
