@@ -43,6 +43,7 @@ wan_for(){
 }
 rule(){
   local table="$1"; shift
+  local IFS=' '
   if ! iptables -w -t "$table" -C "$@" >/dev/null 2>&1; then
     iptables -w -t "$table" -I "$@"
     echo "$table|$*" >> "$RULES_FILE"
@@ -121,6 +122,7 @@ install(){
   else
     LOCAL_TUN_IP="$FOREIGN_IP"; REMOTE_TUN_IP="$IRAN_IP"; SSH_PORT="22"
   fi
+  [[ ! -f "$STATE" ]] || die "تنظیمات قبلی وجود دارد؛ ابتدا با --remove حذف کنید."
   info "رابط اینترنت: $WAN_IF | رابط GRE: $TUN | آدرس تونل: $LOCAL_TUN_IP/30"
   warn "مسیر پیش‌فرض تغییر نمی‌کند و هیچ قانون موجودی پاک نمی‌شود."
   read -r -p "برای اعمال تنظیمات عبارت YES را وارد کنید: " confirm
@@ -128,9 +130,9 @@ install(){
   install -d -m 700 "$STATE_DIR"
   touch "$RULES_FILE"
   chmod 600 "$RULES_FILE"
+  save_state
   setup_tunnel
   if [[ "$ROLE" == 1 ]]; then setup_iran; else setup_foreign; fi
-  save_state
   ok "پیکربندی GRE انجام شد."
   info "روی سرور ایران، TCP پورت $SSH_PORT از DNAT مستثنا است."
   warn "پروتکل GRE شماره IP 47 است، نه پورت TCP/UDP 47؛ فایروال دیتاسنتر را نیز بررسی کنید."
