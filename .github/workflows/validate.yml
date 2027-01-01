@@ -1,0 +1,19 @@
+name: آزمون GRE 2027
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: دریافت مخزن
+        uses: actions/checkout@v4
+      - name: بررسی نحو Bash
+        run: bash -n gre.sh tests/test-gre.sh
+      - name: اجرای آزمون‌ها
+        run: bash tests/test-gre.sh
