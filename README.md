@@ -1,121 +1,132 @@
 # GRE 2027
-## راه‌اندازی و مدیریت امن تونل GRE
+## Secure GRE Tunnel Manager
 
-GRE 2027 اسکریپتی برای اتصال دو سرور لینوکسی از طریق تونل GRE است. این نسخه با تمرکز بر حفظ دسترسی SSH، انتقال محدود پورت‌های سرویس و بازگردانی تنظیمات طراحی شده است.
+GRE 2027 creates a point-to-point GRE tunnel between two Linux servers. It is designed for selected V2Ray/Xray inbound ports while keeping SSH and the default route outside the tunnel.
 
-### قابلیت‌ها
-- راه‌اندازی با دو نقش «ایران» و «خارج»
-- انتقال فقط پورت‌های TCP/UDP انتخاب‌شده؛ بدون DNAT عمومی
-- جلوگیری از قرارگرفتن پورت SSH ایران در فهرست انتقال
-- عدم تغییر Default Route و عدم افزودن Policy Route
-- محدودکردن پذیرش GRE به IP عمومی همتای مشخص
-- ثبت و حذف فقط قوانین فایروالی متعلق به همین اسکریپت
-- جلوگیری از تکرار قوانین در اجرای مجدد
-- راه‌اندازی خودکار تونل پس از reboot با systemd
-- بازیابی مقدار قبلی IPv4 forwarding هنگام حذف
-- MTU قابل تنظیم با مقدار پیش‌فرض 1400
-- پشتیبانی هدفمند از Ubuntu 22.04 و 24.04
+### Main features
+- Guided terminal installer with Finglish prompts and clear step descriptions
+- Two roles: Server Iran and Server Kharaj
+- TCP/UDP port-scoped forwarding only; no catch-all DNAT
+- SSH port exclusion on Server Iran
+- No default-route or policy-route changes
+- GRE peer filtering by the configured public IP
+- Idempotent firewall rules with targeted cleanup
+- systemd service for automatic setup after reboot
+- Previous IPv4 forwarding state is restored on removal
+- Review screen before any network/firewall changes
+- Status and removal commands
 
-### پیش‌نیازها
-- دسترسی root روی هر دو سرور
-- iproute2، iptables، Python 3 و systemd
-- اجازه عبور IP protocol 47 (GRE) در فایروال ارائه‌دهنده و شبکه
-- IP عمومی قابل دسترس برای هر دو سرور
+### Requirements
+- Ubuntu 22.04 or 24.04 (other systemd-based Linux distributions are not validated)
+- Root access on both servers
+- `iproute2`, `iptables`, `python3`, `systemd`, `curl`
+- Public IPv4 address on both servers
+- Provider/network firewall must allow **IP protocol 47 (GRE)** between the two public IPs
 
-> GRE پورت TCP/UDP نیست؛ شماره پروتکل IP آن 47 است. بازکردن TCP/47 یا UDP/47 جایگزین اجازه عبور GRE نمی‌شود.
+> GRE is IP protocol 47. It is not TCP port 47 or UDP port 47. Allow the GRE protocol itself in the VPS provider firewall.
 
-### نصب
-فایل را روی هر دو سرور به‌صورت محلی دانلود و اجرا کنید. از process substitution استفاده نکنید؛ نصب پایدار، فایل اجرایی و سرویس systemd می‌سازد.
+### One-command installation
 
-روی هر سرور:
+Run this command on each server. It downloads the latest `main` script to a temporary file, runs the guided installer, then removes the temporary file:
+
 ~~~bash
-curl -fsSLo gre.sh https://raw.githubusercontent.com/Mahdibr77/GRE-2027/main/gre.sh
-chmod 700 gre.sh
-sudo bash gre.sh --install
+sudo bash -c 'set -Eeuo pipefail; f="$(mktemp)"; trap '\''rm -f "$f"'\'' EXIT; curl -fsSL https://raw.githubusercontent.com/Mahdibr77/GRE-2027/main/gre.sh -o "$f"; chmod 700 "$f"; "$f" --install'
 ~~~
 
-ابتدا سرور خارج و سپس سرور ایران را نصب کنید.
+**Recommended order:**
+1. Run the command on **Server Kharaj** first and choose role `2`.
+2. Run the same command on **Server Iran** and choose role `1`.
+3. Use matching public IPs, TCP ports, UDP ports and MTU values on both sides.
 
-### ورودی‌های نصب
-1. نقش سرور: ایران یا خارج
-2. IP عمومی همین سرور
-3. IP عمومی سرور مقابل
-4. MTU تونل (پیش‌فرض 1400)
-5. فهرست پورت‌های TCP سرویس V2Ray
-6. فهرست اختیاری پورت‌های UDP سرویس V2Ray
-7. روی سرور ایران، پورت SSH همان سرور
+### Guided installer: what each step means
 
-نمونه:
+| Step | Prompt | What to enter |
+|---|---|---|
+| 1 | Server role | `1` for Server Iran, `2` for Server Kharaj |
+| 2 | Public IP addresses | This server's public IPv4, then the other server's public IPv4 |
+| 3 | Tunnel MTU | Keep the default `1400` unless you have a tested reason to change it |
+| 4 | V2Ray TCP ports | Comma-separated Xray TCP inbound ports, for example `443,8443` |
+| 5 | V2Ray UDP ports | Optional; leave blank if no UDP inbound needs forwarding |
+| 6 | SSH protection / tunnel addressing | On Server Iran, enter its actual SSH port; Server Kharaj shows the tunnel addressing |
+| 7 | Review and confirmation | Check the summary and type `YES` to apply |
+
+### Important port guidance
+
+- Enter the same V2Ray TCP/UDP inbound port lists on both servers.
+- Only enter ports that are actually configured as Xray inbounds on Server Kharaj.
+- Do not add the SSH port to the TCP list. Server Iran installer rejects this conflict.
+- Leave UDP blank unless the Xray inbound requires UDP.
+- Maximum: 15 ports in each TCP or UDP list.
+
+Example:
 ~~~text
-TCP: 443,26983,57195
-UDP: خالی، مگر اینکه Inbound واقعاً UDP لازم داشته باشد
-SSH ایران: 22
+TCP ports: 443,8443
+UDP ports: (leave blank if not required)
+SSH port on Server Iran: 22
 ~~~
 
-فهرست پورت‌ها باید مطابق Inboundهای واقعی Xray باشد؛ حداکثر 15 پورت در هر فهرست پذیرفته می‌شود. پورت SSH ایران نباید در فهرست TCP باشد و اسکریپت این مورد را رد می‌کند. در هر دو سرور، فهرست پورت‌های سرویس باید یکسان وارد شود.
+### GRE tunnel addresses
 
-### آدرس تونل
-| سرور | آدرس GRE |
+| Server | GRE address |
 |---|---|
-| ایران | 10.200.0.2/30 |
-| خارج | 10.200.0.1/30 |
+| Server Kharaj | `10.200.0.1/30` |
+| Server Iran | `10.200.0.2/30` |
 
-### فرمان‌ها
+### Management commands
+
+Use the same one-command download pattern if you need to manage an installed server, or keep a local copy of `gre.sh` and run:
+
 ~~~bash
-sudo bash gre.sh --install
 sudo bash gre.sh --status
 sudo bash gre.sh --remove
 sudo bash gre.sh --help
 ~~~
 
-سرویس gre-2027.service پس از reboot تنظیمات را دوباره اعمال می‌کند.
+Removal asks for the exact confirmation word `DELETE`. It removes only rules recorded by GRE 2027, removes its tunnel/service files, and restores the previous IPv4 forwarding value on Server Iran.
 
-### استقلال SSH
-- هیچ قانون DNAT برای پورت SSH ایجاد نمی‌شود.
-- فقط پورت‌هایی که صریحاً انتخاب شده‌اند به سرور خارج منتقل می‌شوند.
-- انتخاب پورت SSH ایران در فهرست TCP باعث توقف نصب می‌شود.
-- Default Route و مسیر پاسخ SSH تغییر نمی‌کند.
-- هیچ زنجیره فایروالی flush نمی‌شود و قوانین نامرتبط پاک نمی‌شوند.
+### SSH isolation and routing behavior
 
-این طراحی خطر قطع SSH ناشی از DNAT عمومی یا تغییر Route توسط اسکریپت را کاهش می‌دهد؛ اما خطای IP، فایروال بالادستی، تنظیمات خارج از اسکریپت یا اختلال ارائه‌دهنده همچنان ممکن است دسترسی را مختل کند. پیش از نصب روی سرور راه دور، کنسول اضطراری VPS را آماده داشته باشید.
+- GRE 2027 does not create DNAT rules for SSH.
+- Only explicitly selected TCP/UDP ports are forwarded.
+- The configured Server Iran SSH port is checked against the TCP forwarding list.
+- The default route and policy routing are not modified.
+- Existing unrelated firewall rules are not flushed or deleted.
+- GRE input is restricted to the configured peer public IP.
 
-### رفتار شبکه
-- روی ایران، فقط پورت‌های انتخاب‌شده از رابط عمومی به IP تونل سرور خارج DNAT می‌شوند.
-- پاسخ‌ها از GRE به ایران بازمی‌گردند.
-- روی خارج، فقط پورت‌های انتخاب‌شده از رابط GRE به سرویس محلی اجازه داده می‌شوند.
-- خروجی Xray روی سرور خارج از مسیر عادی شبکه همان سرور خارج استفاده می‌کند.
-- اسکریپت Default Route را تغییر نمی‌دهد و تمام ترافیک سیستم‌عامل را به تونل نمی‌فرستد.
-- این نسخه برای انتقال ورودی Inboundهای V2Ray/Xray طراحی شده است؛ TUN، transparent proxy و هدایت ترافیک دلخواه سرور به طراحی جداگانه نیاز دارند.
+This reduces the risk of SSH disruption caused by broad DNAT or route changes. It cannot protect against incorrect IP/port input, provider firewall changes, unrelated host firewall rules, or network/provider outages. Keep provider console access available before making remote network changes.
 
-### حذف و بازگردانی
-روی هر دو سرور:
-~~~bash
-sudo bash gre.sh --remove
-~~~
+### Network behavior
 
-برای تأیید حذف، عبارت DELETE را وارد کنید. فقط قوانین ثبت‌شده توسط GRE 2027 حذف می‌شوند. مقدار قبلی IPv4 forwarding روی سرور ایران بازیابی می‌شود. تنظیمات SSH، Nginx، Xray و قوانین نامرتبط فایروال حذف نمی‌شوند.
+- Server Iran DNATs only the selected public inbound ports to the Server Kharaj GRE endpoint.
+- Return traffic is handled through the GRE interface.
+- Server Kharaj allows only the selected inbound ports arriving from the GRE peer.
+- Outbound traffic generated by Xray on Server Kharaj continues to use that server's normal routing.
+- This design forwards inbound V2Ray/Xray ports; it does not route all operating-system traffic through GRE and does not configure TUN or transparent proxy mode.
 
-### عیب‌یابی
+### Troubleshooting
+
 ~~~bash
 ip -details link show gre2027
 ip -4 addr show dev gre2027
 ip -s link show gre2027
-ip route get IP_PUBLIC_PEER
+ip route get PEER_PUBLIC_IP
 systemctl status gre-2027.service --no-pager
 iptables -S
 iptables -t nat -S
 sysctl net.ipv4.ip_forward
 ~~~
 
-فایروال دیتاسنتر و اجازه عبور IP protocol 47 را نیز بررسی کنید.
+Also verify that the provider firewall permits IP protocol 47 in both directions.
 
-### آزمون
+### Tests
+
 ~~~bash
 bash -n gre.sh
 bash tests/test-gre.sh
 ~~~
 
-GitHub Actions این آزمون‌های ایستا را هنگام push و pull request اجرا می‌کند. آزمون ایستا جایگزین تست عملی روی دو VPS و بررسی SSH نیست.
+GitHub Actions runs the syntax and static safety checks on pushes and pull requests. Automated checks are not a substitute for an end-to-end test on both VPS instances.
 
-### امنیت و مجوز
-مخزن عمومی است؛ IP اختصاصی، رمز عبور، کلید خصوصی یا اطلاعات ورود را در کد یا commit قرار ندهید. عمومی بودن مخزن به‌تنهایی مجوز بازنشر ایجاد نمی‌کند؛ فایل LICENSE پس از انتخاب مجوز مناسب اضافه شود.
+### Security
+
+Never commit private IP plans, passwords, SSH private keys, panel credentials, or other secrets. The repository is public; add a suitable license before redistributing the code.
