@@ -18,7 +18,7 @@ One-command installation · Guided Finglish installer · Port-scoped forwarding
 ![Bash](https://img.shields.io/badge/Bash-Installer-4EAA25?logo=gnubash&logoColor=white)
 ![GRE](https://img.shields.io/badge/GRE-IP%20Protocol%2047-0E7490)
 
-[Quick start](#quick-start) · [Installation steps](#installation-steps) · [Management](#management) · [Troubleshooting](#troubleshooting)
+[Quick start](#quick-start) · [Update & removal](#update-and-removal) · [Installation steps](#installation-steps) · [Management](#management) · [Troubleshooting](#troubleshooting)
 
 </div>
 
@@ -43,6 +43,26 @@ sudo bash -c 'set -Eeuo pipefail; f="$(mktemp)"; trap '\''rm -f "$f"'\'' EXIT; c
 | Enter the Xray inbound ports. | Enter the same ports and MTU. |
 | Review the summary and enter `YES`. | Specify the actual SSH port and enter `YES`. |
 
+## Update and removal
+
+### One-command update
+
+Run the following on the existing server and confirm with `UPDATE`. This also works when the installed version does not yet support the update command.
+
+```bash
+sudo bash -c 'set -Eeuo pipefail; f="$(mktemp)"; trap '\''rm -f "$f"'\'' EXIT; curl -fsSL https://raw.githubusercontent.com/Mahdibr77/GRE-2027/main/gre.sh -o "$f"; chmod 700 "$f"; "$f" --update'
+```
+
+The update atomically replaces the executable without deleting the tunnel, changing the existing IPs/ports, or restarting the service. A previous executable is retained at `/etc/gre-2027/previous.sh`. Network reapplication changes take effect the next time the service starts or after an optional `--repair`, which may briefly disrupt connections.
+
+### One-command removal
+
+Run the following on the target server and confirm with `DELETE`. Removal stops its tunnel and removes the installation and local previous-executable backup.
+
+```bash
+sudo bash -c 'set -Eeuo pipefail; f="$(mktemp)"; trap '\''rm -f "$f"'\'' EXIT; curl -fsSL https://raw.githubusercontent.com/Mahdibr77/GRE-2027/main/gre.sh -o "$f"; chmod 700 "$f"; "$f" --remove'
+```
+
 ## Terminal preview
 
 The installer uses **Finglish (Persian written in Latin characters)**. Each stage displays guidance, a progress indicator and its result. Interactive terminals support color; set `NO_COLOR=1` to disable it.
@@ -51,6 +71,7 @@ The installer uses **Finglish (Persian written in Latin characters)**. Each stag
   +----------------------------------------------------------+
   |  G R E   /   2 0 2 7                                     |
   |  Tunnel Manager  |  Kharaj <--> Iran                     |
+  |  Version: 2027.01.02.1                                   |
   +----------------------------------------------------------+
 
   MARHALE 01/07  [#------]  Entekhab-e noe server
@@ -86,7 +107,7 @@ After confirmation, four execution stages are displayed:
 - At least one TCP or UDP port is required; each list accepts up to 15 ports.
 - Enter only actual Xray/V2Ray inbound ports. Duplicate and invalid ports are rejected.
 - Match the port lists and MTU on both servers.
-- The Iran server's SSH port must not be included in TCP forwarding. The active SSH port is also checked when `SSH_CONNECTION` is available.
+- The Iran server's SSH port must not be included in TCP forwarding. The active SSH port is also checked when `SSH_CONNECTION` is available. Detectable SSH daemon and listening socket ports are checked too.
 
 ## Prerequisites
 
@@ -101,7 +122,7 @@ After confirmation, four execution stages are displayed:
 If the required tools are missing:
 
 ```bash
-sudo apt-get update && sudo apt-get install -y iproute2 iptables python3 curl util-linux
+sudo apt-get update && sudo apt-get install -y iproute2 iptables python3 curl util-linux iputils-ping
 ```
 
 > [!NOTE]
@@ -141,11 +162,34 @@ Once installed, use the `gre-2027` command to manage the tunnel.
 | Command | Purpose |
 |---|---|
 | `sudo gre-2027 --status` | Show service, tunnel and port status |
+| `sudo gre-2027 --check` | Check firewall, routes, peer and TCP ports |
+| `sudo gre-2027 --repair` | Reapply configuration with `REPAIR` confirmation |
+| `sudo gre-2027 --update` | Update the executable, preserve live tunnel; confirm `UPDATE` |
+| `sudo gre-2027 --rollback` | Restore the previous executable; confirm `ROLLBACK` |
+| `sudo gre-2027 --version` | Show installed version |
 | `sudo gre-2027` | Open the management menu |
 | `sudo gre-2027 --help` | Display command help |
 | `sudo gre-2027 --remove` | Remove with `DELETE` confirmation |
 
-To protect existing configuration, the installer refuses to overwrite an existing installation. To change versions or roles, back up the configuration, remove the existing installation using its own command, then install again. This will temporarily interrupt the tunnel.
+The installer refuses to overwrite an existing installation. To change roles, IPs or port lists, back up your configuration, remove the old installation using its own command and reinstall, allowing for a temporary tunnel interruption. Software updates do not require removal.
+
+### Health check
+
+After installing or updating, run on both servers:
+
+```bash
+sudo gre-2027 --check
+```
+
+The diagnostic is read-only: it checks service and boot activation, GRE addressing, WAN and peer routes, firewall rules, Iran IPv4 forwarding, peer ICMP and TCP ports. Iran probes the foreign tunnel endpoint; the foreign host probes its local tunnel address.
+
+| Exit code | Meaning |
+|---|---|
+| `0` | Completed checks passed |
+| `1` | Local issue or TCP service unreachable |
+| `2` | Local checks passed; ICMP response unconfirmed |
+
+No ping reply does not necessarily mean GRE is down. Ping requires `iputils-ping`. UDP and actual client-to-Iran-public-IP ingress must be tested independently.
 
 ## Safety and configuration protection
 
@@ -195,7 +239,7 @@ bash -n gre.sh
 bash tests/test-gre.sh
 ```
 
-CI covers Bash syntax, input validation, SSH port exclusion, role selection, cancellation, firewall rule accounting, rollback, and simulated installation and removal. Tests do not modify the actual network of two VPS endpoints.
+CI covers Bash syntax, input and route conflict validation, SSH port exclusion, role selection, cancellation, firewall rule accounting, simulated install/remove, update, version rollback, diagnostic and repair. Tests do not modify the actual network of two VPS endpoints.
 
 Do not commit passwords, SSH keys, or other secrets to this public repository.
 

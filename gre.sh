@@ -4,6 +4,8 @@ set -Eeuo pipefail
 IFS=$'\n\t'
 
 APP=GRE-2027
+VERSION=2027.01.02.1
+DOWNLOAD_URL=https://raw.githubusercontent.com/Mahdibr77/GRE-2027/main/gre.sh
 # ROLE values in saved configs must remain stable: 1=Iran, 2=Kharaj.
 TUN=gre2027
 DIR=/etc/gre-2027
@@ -33,6 +35,7 @@ banner(){
   printf '\n  %s+----------------------------------------------------------+%s\n' "$C" "$R"
   printf '  %s|%s  %s%-54s%s  %s|%s\n' "$C" "$R" "$B" 'G R E   /   2 0 2 7' "$R" "$C" "$R"
   printf '  %s|%s  %-54s  %s|%s\n' "$C" "$R" 'Tunnel Manager  |  Kharaj <--> Iran' "$C" "$R"
+  printf '  %s|%s  %-54s  %s|%s\n' "$C" "$R" "Version: $VERSION" "$C" "$R"
   printf '  %s+----------------------------------------------------------+%s\n\n' "$C" "$R"
 }
 step(){
@@ -86,26 +89,88 @@ valid_ports(){ normalize_ports "$1" >/dev/null; }
 contains_port(){ [[ ",$1," == *",$2,"* ]]; }
 role_name(){ if [[ $ROLE == 1 ]]; then printf 'Server Iran'; else printf 'Server Kharaj'; fi; }
 wan_for(){ ip -4 route get "$1" 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="dev"){print $(i+1); exit}}'; }
+has_ipv4(){
+  ip -o -4 addr show dev "$1" | awk -v ip="$2" '$3=="inet" {split($4,a,"/"); if(a[1]==ip) found=1} END{exit !found}'
+}
+has_tunnel_address(){
+  ip -o -4 addr show dev "$TUN" | awk -v cidr="$LOCAL_TUN_IP/30" '$3=="inet" && $4==cidr {found=1} END{exit !found}'
+}
+tunnel_route_free(){
+  # Reject overlapping routes except default routes; no network mutation.
+  ip -j -4 route show table main | python3 -c 'import ipaddress,json,sys
+target=ipaddress.IPv4Network("10.200.0.0/30")
+for route in json.load(sys.stdin):
+    dest=route.get("dst", "default")
+    if dest!="default" and ipaddress.IPv4Network(dest,strict=False).overlaps(target):
+        sys.exit(1)'
+}
+check_ssh_conflict(){
+  [[ $ROLE == 1 ]] || return 0
+  local port detected=''
+  detected="$SSH_PORT"
+  if [[ -n ${SSH_CONNECTION:-} ]]; then
+    detected+=$'\n'"$(awk '{print $4}' <<< "$SSH_CONNECTION")"
+  fi
+  if command -v sshd >/dev/null 2>&1; then
+    detected+=$'\n'"$(sshd -T 2>/dev/null | awk '$1=="port" {print $2}' || true)"
+  fi
+  if command -v ss >/dev/null 2>&1; then
+    detected+=$'\n'"$(ss -H -lntp 2>/dev/null | awk '/"sshd"/ {n=split($4,a,":"); print a[n]}' || true)"
+  fi
+  while read -r port; do
+    [[ -n $port ]] || continue
+    if contains_port "$TCP_PORTS" "$port"; then die "Port-e SSH ($port) dar list-e TCP forwarding ast."; fi
+  done <<< "$detected"
+}
+validate_state(){
+  [[ $ROLE == 1 || $ROLE == 2 ]] || die 'Role-e config namotabar ast.'
+  valid_ip "$LOCAL_PUBLIC_IP" && valid_ip "$REMOTE_PUBLIC_IP" && [[ $LOCAL_PUBLIC_IP != "$REMOTE_PUBLIC_IP" ]] || die 'IP-haye config namotabar hastand.'
+  [[ $WAN_IF =~ ^[a-zA-Z0-9_.:-]+$ && $WAN_IF != "$TUN" ]] || die 'WAN interface namotabar ast.'
+  TCP_PORTS="$(normalize_ports "$TCP_PORTS")" || die 'TCP ports namotabar hastand.'
+  UDP_PORTS="$(normalize_ports "$UDP_PORTS")" || die 'UDP ports namotabar hastand.'
+  [[ -n $TCP_PORTS || -n $UDP_PORTS ]] || die 'Hadaghal yek port lazem ast.'
+  MTU="$(decimal "$MTU" 576 9000)" || die 'MTU namotabar ast.'
+  [[ $ORIG_FORWARD == 0 || $ORIG_FORWARD == 1 ]] || die 'IPv4 forwarding state namotabar ast.'
+  if [[ $ROLE == 1 ]]; then
+    [[ $LOCAL_TUN_IP == "$IRAN_TUN" && $REMOTE_TUN_IP == "$FOREIGN_TUN" ]] || die 'Address-e tunnel namotabar ast.'
+    SSH_PORT="$(decimal "$SSH_PORT" 1 65535)" || die 'Port-e SSH namotabar ast.'
+    check_ssh_conflict
+  else
+    [[ $LOCAL_TUN_IP == "$FOREIGN_TUN" && $REMOTE_TUN_IP == "$IRAN_TUN" ]] || die 'Address-e tunnel namotabar ast.'
+  fi
+}
+
 
 add_rule(){
   local table="$1"; shift
   local IFS=' '
   local rc=0
   iptables -w -t "$table" -C "$@" >/dev/null 2>&1 || rc=$?
+  if [[ ${RULE_MODE:-apply} == check ]]; then
+    if ((rc != 0)); then warn "Rule missing / check failed: $table $*"; ((RULE_MISSING+=1)); fi
+    return 0
+  fi
   ((rc <= 1)) || die "Barresi firewall namovafagh: $table"
   if ((rc == 1)); then
     iptables -w -t "$table" -I "$@"
     local record="$table|$*"
     if ! grep -Fxq -- "$record" "$RULES"; then
-      printf '%s\n' "$record" >> "$RULES"
+      if ! printf '%s\n' "$record" >> "$RULES"; then
+        iptables -w -t "$table" -D "$@" || warn 'Rule ezafe shod vali sabt va hazf namovafagh bood.'
+        die 'Sabt-e firewall rule namovafagh bood.'
+      fi
     fi
   fi
 }
 remove_rules(){
   [[ -f $RULES ]] || return 0
-  local table args failed=0 check_rc
+  local table args failed=0 check_rc key
+  local -A seen=()
   while IFS='|' read -r table args; do
     [[ -n $table && -n $args ]] || continue
+    key="$table|$args"
+    [[ ! ${seen[$key]+x} ]] || continue
+    seen[$key]=1
     local -a a=()
     local IFS=' '
     read -r -a a <<< "$args"
@@ -182,6 +247,11 @@ apply_foreign(){
 apply_config(){
   root; need ip; need iptables; need sysctl; need stat; need grep
   load_state
+  validate_state
+  [[ -f $RULES && ! -L $RULES ]] || die 'File-e firewall rules namotabar ast.'
+  [[ $(wan_for "$REMOTE_PUBLIC_IP") == "$WAN_IF" ]] || die 'Masir-e WAN taghir karde ast. Config ra check konid.'
+  has_ipv4 "$WAN_IF" "$LOCAL_PUBLIC_IP" || die 'IP public-e local rooye WAN peyda nashod.'
+  if ! ip link show dev "$TUN" >/dev/null 2>&1; then tunnel_route_free || die 'Subnet-e tunnel ba route-haye mojood tadakhol darad.'; fi
   add_rule filter INPUT -i "$WAN_IF" -s "$REMOTE_PUBLIC_IP" -d "$LOCAL_PUBLIC_IP" -p 47 -j ACCEPT
   tunnel_up
   if [[ $ROLE == 1 ]]; then set_forwarding; apply_iran; else apply_foreign; fi
@@ -225,7 +295,11 @@ install_config(){
   valid_ip "$REMOTE_PUBLIC_IP" || die 'IP public-e server-e moghabel sahih nist.'
   [[ $LOCAL_PUBLIC_IP != "$REMOTE_PUBLIC_IP" ]] || die 'IP public-e har do server yeksan ast.'
   WAN_IF="$(wan_for "$REMOTE_PUBLIC_IP")"
-  [[ $WAN_IF =~ ^[a-zA-Z0-9_.:-]+$ ]] || die 'Interface-e network baraye ersal be server-e moghabel peyda nashod.'
+  [[ $WAN_IF =~ ^[a-zA-Z0-9_.:-]+$ && $WAN_IF != "$TUN" ]] || die 'Interface-e network baraye ersal be server-e moghabel peyda nashod.'
+  has_ipv4 "$WAN_IF" "$LOCAL_PUBLIC_IP" || die 'IP public-e local rooye WAN vojood nadarad. In installer baraye IPv4 mostaghim ast.'
+  tunnel_route_free || die 'Subnet-e 10.200.0.0/30 ba route-haye mojood tadakhol darad ya route check namovafagh bood.'
+  ok "WAN: $WAN_IF | IP local check shod."
+
 
   step 'Tanzimat-e MTU tunnel' 'MTU size-e packet dar GRE ra moshakhas mikonad. Meghdar-e pishfarz-e 1400 baraye kahesh-e fragmentation pishnahad mishavad.'
   MTU="$(ask 'Tanzimat-e MTU tunnel' "$MTU_DEFAULT")"
@@ -247,15 +321,7 @@ install_config(){
     REMOTE_TUN_IP=$FOREIGN_TUN
     SSH_PORT="$(ask 'Port-e SSH dar Server Iran' 22)"
     SSH_PORT="$(decimal "$SSH_PORT" 1 65535)" || die 'Port-e SSH sahih nist.'
-    if contains_port "$TCP_PORTS" "$SSH_PORT"; then die 'Port-e SSH nemitavanad dar list-e TCP forwarding-e GRE bashad.'; fi
-    # Also protect the active SSH connection, if the environment supplies it.
-    if [[ -n ${SSH_CONNECTION:-} ]]; then
-      local active_ssh
-      active_ssh="$(awk '{print $4}' <<< "$SSH_CONNECTION")"
-      if [[ -n $active_ssh ]] && contains_port "$TCP_PORTS" "$active_ssh"; then
-        die 'Port-e SSH faal dar list-e TCP forwarding ast.'
-      fi
-    fi
+    check_ssh_conflict
   else
     step 'Address-dehi-e tunnel' 'Server Kharaj az 10.200.0.1/30 va Server Iran az 10.200.0.2/30 estefade mikonad.'
     LOCAL_TUN_IP=$FOREIGN_TUN
@@ -329,7 +395,7 @@ EOF_UNIT
   rule
   info 'Ghadam-e baad: nasb rooye server-e digar ba tanzimat-e motabegh.'
   info 'Test-e ertebat-e do server hanooz lazem ast.'
-  info 'Modiriat: sudo gre-2027 --status | --remove'
+  info 'Modiriat: sudo gre-2027 --status | --check | --update | --remove'
 }
 rollback_install(){
   local rc="$1" failed=0
@@ -359,6 +425,7 @@ status(){
   if [[ -f $STATE ]]; then
     load_state
     rule
+    row "Version" "$VERSION"
     row "Noe server" "$(role_name)"
     row "IP public-e peer" "$REMOTE_PUBLIC_IP"
     row "Port-haye TCP" "${TCP_PORTS:-nadard}"
@@ -368,20 +435,171 @@ status(){
   else warn 'File-e vaziyat-e nasb peyda nashod.'; fi
   sysctl net.ipv4.ip_forward
 }
+check_config(){
+  root
+  for c in ip iptables sysctl systemctl python3 awk stat grep; do need "$c"; done
+  banner; load_state; validate_state
+  local problems=0 unknown=0 RULE_MODE=check RULE_MISSING=0
+  printf '  %sCHECK / SALAMAT TUNNEL%s\n' "$B" "$R"; rule
+  row 'Noe server' "$(role_name)"
+  row 'IP peer public' "$REMOTE_PUBLIC_IP"
+  row 'IP peer GRE' "$REMOTE_TUN_IP"
+  if systemctl is-active --quiet gre-2027.service; then ok 'Service faal ast.'; else warn 'Service faal nist.'; ((problems+=1)); fi
+  if systemctl is-enabled --quiet gre-2027.service; then ok 'Auto-start faal ast.'; else warn 'Auto-start faal nist.'; ((problems+=1)); fi
+  if ip tunnel show "$TUN" 2>/dev/null | grep -Fq "remote $REMOTE_PUBLIC_IP local $LOCAL_PUBLIC_IP" && has_tunnel_address; then
+    ok 'GRE endpoint va IP/30 sahih ast.'
+  else warn 'GRE endpoint ya IP/30 namotabar ast.'; ((problems+=1)); fi
+  if ip -j link show dev "$TUN" | python3 -c 'import json,sys; a=json.load(sys.stdin)[0]; sys.exit(not ("UP" in a["flags"] and a["mtu"]==int(sys.argv[1])))' "$MTU"; then
+    ok 'Interface UP va MTU sahih ast.'
+  else warn 'Interface ya MTU namotabar ast.'; ((problems+=1)); fi
+  if [[ $(wan_for "$REMOTE_PUBLIC_IP") == "$WAN_IF" ]] && has_ipv4 "$WAN_IF" "$LOCAL_PUBLIC_IP"; then
+    ok 'WAN va IP public sahih ast.'
+  else warn 'WAN ya IP public taghir karde ast.'; ((problems+=1)); fi
+  if [[ $(wan_for "$REMOTE_TUN_IP") == "$TUN" ]]; then ok 'Masir-e peer az tunnel ast.'; else warn 'Masir-e peer GRE sahih nist.'; ((problems+=1)); fi
+  if [[ $ROLE == 1 ]]; then
+    if [[ $(sysctl -n net.ipv4.ip_forward) == 1 ]]; then ok 'IPv4 forwarding faal ast.'; else warn 'IPv4 forwarding faal nist.'; ((problems+=1)); fi
+  fi
+  add_rule filter INPUT -i "$WAN_IF" -s "$REMOTE_PUBLIC_IP" -d "$LOCAL_PUBLIC_IP" -p 47 -j ACCEPT
+  if [[ $ROLE == 1 ]]; then apply_iran; else apply_foreign; fi
+  if ((RULE_MISSING == 0)); then ok 'Firewall rule-ha mojood hastand.'; else warn "$RULE_MISSING rule gheyre faal ya namotabar ast."; ((problems+=1)); fi
+  rule
+  if command -v ping >/dev/null 2>&1 && ping -n -I "$TUN" -c 2 -W 2 "$REMOTE_TUN_IP" >/dev/null 2>&1; then
+    ok 'Peer GRE be ping pasokh dad.'
+  else
+    warn 'Peer GRE ping nadad; momken ast ICMP masdood bashad.'
+    unknown=1
+  fi
+  if [[ -n $TCP_PORTS ]]; then
+    local port target="$LOCAL_TUN_IP"
+    if [[ $ROLE == 1 ]]; then target="$REMOTE_TUN_IP"; fi
+    local IFS=,
+    local -a ports
+    read -r -a ports <<< "$TCP_PORTS"
+    for port in "${ports[@]}"; do
+      if python3 -c 'import socket,sys; s=socket.create_connection((sys.argv[1],int(sys.argv[2])),timeout=2); s.close()' "$target" "$port" >/dev/null 2>&1; then
+        ok "TCP/$port: service reachable ($target)"
+      else
+        warn "TCP/$port: service not reachable ($target)"
+        ((problems+=1))
+      fi
+    done
+  fi
+  [[ -z $UDP_PORTS ]] || info 'UDP: test-e amali ba client-e protocol lazem ast.'
+  info 'Test-e konekshan az internet be IP public-e Iran joda anjam shavad.'
+  rule
+  if ((problems)); then warn 'Natije: moshkel peyda shod.'; return 1; fi
+  if ((unknown)); then warn 'Natije: local OK; ertebat ICMP taeed nashod.'; return 2; fi
+  ok 'Natije: check-haye mojood movafagh boodand.'
+}
+repair_config(){
+  root; need flock; need systemctl; need ip
+  exec 9>"$LOCK"; flock -n 9 || die 'Yek amaliat-e digar dar hale ejra ast.'
+  load_state; validate_state
+  [[ $(wan_for "$REMOTE_PUBLIC_IP") == "$WAN_IF" ]] || die 'WAN taghir karde ast; repair motevaghef shod.'
+  has_ipv4 "$WAN_IF" "$LOCAL_PUBLIC_IP" || die 'IP public-e local rooye WAN peyda nashod.'
+  if ! ip link show dev "$TUN" >/dev/null 2>&1; then tunnel_route_free || die 'Route-e tunnel ba network-e mojood tadakhol darad.'; fi
+  warn 'Service dobare ejra mishavad. Momken ast tunnel lahze-i mokhtal shavad.'
+  local confirm
+  confirm="$(ask 'Baraye repair REPAIR ra vared konid')"
+  [[ $confirm == REPAIR ]] || { info 'Repair laghv shod.'; return 0; }
+  systemctl enable gre-2027.service
+  systemctl restart gre-2027.service
+  systemctl is-active --quiet gre-2027.service
+  ip link show dev "$TUN" >/dev/null
+  ok 'Repair-e local tamam shod. Baraye test-e peer: sudo gre-2027 --check'
+}
+
+# A binary-only update does not flush rules, remove the interface or restart the service.
+# Keep one previous executable for manual rollback. Existing state/rules stay unchanged.
+check_installed(){
+  [[ -f $BIN && ! -L $BIN && -f $UNIT && ! -L $UNIT ]] || die 'Nasb-e mojood peyda nashod; aval --install.'
+  [[ -f $RULES && ! -L $RULES ]] || die 'File-e rule-ha peyda nashod ya namotabar ast.'
+  load_state
+}
+swap_binary(){
+  local candidate="$1" backup="$DIR/previous.sh" new='' previous='' saved_backup=''
+  [[ -f $candidate && ! -L $candidate ]] || die 'File-e version namotabar ast.'
+  bash -n "$candidate" || die 'Bash syntax namovafagh bood.'
+  if cmp -s "$candidate" "$BIN"; then ok 'Hamin version az ghabl nasb shode ast.'; return 0; fi
+  [[ ! -L $backup ]] || die 'Masir-e backup namotabar ast.'
+  # Both staging files share the destination filesystem for atomic rename.
+  new="$(mktemp "$BIN.new.XXXXXX")"
+  previous="$(mktemp "$DIR/previous.XXXXXX")" || { rm -f "$new"; return 1; }
+  if ! install -m 0755 "$candidate" "$new" || ! install -m 0700 "$BIN" "$previous"; then
+    rm -f "$new" "$previous"; die 'Amade-sazi update namovafagh bood; version-e faal taghir nakard.'
+  fi
+  if [[ -f $backup ]]; then
+    saved_backup="$(mktemp "$DIR/saved-backup.XXXXXX")" || { rm -f "$new" "$previous"; return 1; }
+    if ! install -m 0700 "$backup" "$saved_backup"; then rm -f "$new" "$previous" "$saved_backup"; die 'Hefz-e backup-e ghabli namovafagh bood.'; fi
+  fi
+  if ! mv -fT "$previous" "$backup"; then rm -f "$new" "$previous" ${saved_backup:+"$saved_backup"}; die 'Zakhire backup namovafagh bood.'; fi
+  if ! mv -fT "$new" "$BIN"; then
+    rm -f "$new"
+    if [[ -n $saved_backup ]]; then mv -fT "$saved_backup" "$backup" || warn "Backup-e ghabli dar $saved_backup ast."; fi
+    die 'Jaygozini namovafagh bood; version-e faal taghir nakard.'
+  fi
+  if [[ -n $saved_backup ]]; then rm -f "$saved_backup"; fi
+  ok 'File-e ejraye jadid jaygozin shod; config va tunnel dast-nazade hastand.'
+}
+update_config(){
+  root
+  for c in bash curl flock stat install mktemp cmp mv; do need "$c"; done
+  exec 9>"$LOCK"; flock -n 9 || die 'Yek amaliat-e digar dar hale ejra ast.'
+  check_installed
+  local source_file="${1:-$0}" downloaded='' confirm candidate_version
+  # Calling the installed command downloads main; a freshly downloaded script can update itself.
+  if [[ $source_file -ef $BIN ]]; then
+    downloaded="$(mktemp)"
+    UPDATE_DOWNLOAD="$downloaded"
+    trap 'rm -f -- "${UPDATE_DOWNLOAD:-}"' EXIT
+    if ! curl -fsSL --proto '=https' --connect-timeout 15 --max-time 60 "$DOWNLOAD_URL" -o "$downloaded"; then
+      rm -f "$downloaded"; trap - EXIT; die 'Download namovafagh bood; nasb-e faal taghir nakard.'
+    fi
+    source_file="$downloaded"
+  fi
+  [[ -f $source_file ]] || die 'File-e update peyda nashod.'
+  bash -n "$source_file" || die 'Syntax-e version-e jadid namotabar ast.'
+  candidate_version="$(bash "$source_file" --version)" || die 'Version-e jadid namotabar ast.'
+  [[ $candidate_version =~ ^GRE-2027[[:space:]][0-9.]+$ ]] || die 'File-e download shode GRE 2027 nist.'
+  banner; row 'Version-e jadid' "$candidate_version"
+  info 'Update faghat file-e ejra ra avaz mikonad; service restart nemishavad.'
+  confirm="$(ask 'Baraye update UPDATE ra vared konid')"
+  if [[ $confirm == UPDATE ]]; then swap_binary "$source_file"; else info 'Update laghv shod.'; fi
+  if [[ -n $downloaded ]]; then rm -f "$downloaded"; trap - EXIT; fi
+  info 'Baraye ejraye dobare config: sudo gre-2027 --repair (ekhtiari).'
+}
+rollback_config(){
+  root; need flock; need stat; need cmp; need mktemp; need install; need mv
+  exec 9>"$LOCK"; flock -n 9 || die 'Yek amaliat-e digar dar hale ejra ast.'
+  check_installed
+  local backup="$DIR/previous.sh" confirm
+  [[ -f $backup && ! -L $backup ]] || die 'Backup-e version-e ghabli peyda nashod.'
+  confirm="$(ask 'Baraye bazgasht ROLLBACK ra vared konid')"
+  [[ $confirm == ROLLBACK ]] || { info 'Rollback laghv shod.'; return 0; }
+  swap_binary "$backup"
+  ok 'Version-e ghabli bazgasht; service restart nashod.'
+}
+
 remove_config(){
   root; need ip; need iptables; need sysctl; need systemctl; need flock; need stat
   exec 9>"$LOCK"
   flock -n 9 || die 'Yek amaliat-e digar dar hale ejra ast.'
   load_state
+  [[ $ROLE == 1 || $ROLE == 2 ]] || die 'Role-e config namotabar ast.'
+  [[ $ORIG_FORWARD == 0 || $ORIG_FORWARD == 1 ]] || die 'IPv4 forwarding state namotabar ast.'
+  [[ -f $RULES && ! -L $RULES ]] || die 'File-e firewall rules namotabar ast.'
   warn 'Faghat ghavanin-e firewall ke tavasot GRE 2027 sabt shode-and hazf mishavand.'
   local confirm
   confirm="$(ask 'Baraye hazf DELETE ra vared konid')"
-  [[ $confirm == DELETE ]] || die 'Hazf cancel shod.'
+  [[ $confirm == DELETE ]] || { info 'Hazf laghv shod.'; return 0; }
   systemctl disable --now gre-2027.service
   remove_rules || die 'Hazf-e firewall kamel nashod; config hefz shod.'
-  if ip link show dev "$TUN" >/dev/null 2>&1; then ip tunnel del "$TUN"; fi
+  if ip link show dev "$TUN" >/dev/null 2>&1; then
+    ip tunnel show "$TUN" >/dev/null 2>&1 || die "Interface-e $TUN GRE nist; hazf motevaghef shod."
+    ip tunnel del "$TUN"
+  fi
   if [[ $ROLE == 1 ]]; then rm -f "$SYSCTL_FILE"; sysctl -w "net.ipv4.ip_forward=$ORIG_FORWARD" >/dev/null; fi
-  rm -f "$UNIT" "$BIN" "$STATE" "$RULES"; rmdir "$DIR" 2>/dev/null || true
+  rm -f "$UNIT" "$BIN" "$STATE" "$RULES" "$DIR/previous.sh"; rmdir "$DIR" 2>/dev/null || true
   systemctl daemon-reload
   ok 'GRE tunnel va tanzimat-e modiriat shode tavasot GRE 2027 hazf shodand.'
   if [[ $ROLE == 1 ]]; then info "IPv4 forwarding be meghdar-e ghabli ($ORIG_FORWARD) bazgasht."; fi
@@ -391,9 +609,14 @@ main(){
     --install) install_config;;
     --apply) apply_config;;
     --status) status;;
+    --check) check_config;;
+    --repair) repair_config;;
+    --update) update_config;;
+    --rollback) rollback_config;;
+    --version) printf "%s %s\n" "$APP" "$VERSION";;
     --remove) remove_config;;
-    --help|-h) banner; echo 'sudo bash gre.sh --install | --status | --remove';;
-    '') banner; printf '  1: Nasb-e GRE tunnel\n  2: Vaziyat-e tunnel\n  3: Hazf-e GRE 2027\n  0: Khorooj\n\n'; case "$(ask 'Entekhab')" in 1) install_config;; 2) status;; 3) remove_config;; 0) return 0;; *) die 'Gozine namotabar ast.';; esac;;
+    --help|-h) banner; printf '%s\n' '  --install   Nasb' '  --status    Vaziyat' '  --check     Test-e local va peer' '  --repair    Ejraye dobare config' '  --update    Update ba hefz-e config' '  --rollback  Bazgasht-e version' '  --remove    Hazf' '  --version   Version';;
+    '') banner; printf '  1: Nasb-e GRE tunnel\n  2: Vaziyat-e tunnel\n  3: Hazf-e GRE 2027\n  4: Check-e tunnel\n  5: Repair\n  6: Update\n  7: Rollback\n  0: Khorooj\n\n'; case "$(ask 'Entekhab')" in 1) install_config;; 2) status;; 3) remove_config;; 4) check_config;; 5) repair_config;; 6) update_config;; 7) rollback_config;; 0) return 0;; *) die 'Gozine namotabar ast.';; esac;;
     *) die 'Gozine nashenakhte ast. Baraye rahnama --help ra ejra konid.';;
   esac
 }

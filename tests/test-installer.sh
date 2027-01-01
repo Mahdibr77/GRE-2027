@@ -14,6 +14,10 @@ SYSCTL_FILE=$T/sysctl; UNIT=$T/unit; BIN=$T/bin; LOCK=$T/lock
 root(){ :; }
 need(){ :; }
 wan_for(){ echo eth0; }
+has_ipv4(){ [[ ${MISSING_IP:-0} != 1 ]]; }
+tunnel_route_free(){ [[ ${ROUTE_CONFLICT:-0} != 1 ]]; }
+sshd(){ :; }
+ss(){ :; }
 ip(){
   local IFS=" "
   case "$*" in
@@ -69,9 +73,14 @@ assert 'Server Iran entekhab shod' "$T/out"; assert '10.200.0.2/30' "$T/out"
 printf '0\n' | run > "$T/out" 2>&1
 [[ ! -e $T/config ]]
 if printf '2\n198.51.100.20\n192.0.2.10\n\n00022,443\n\n22\n' | run > "$T/out" 2>&1; then exit 1; fi
-assert 'Port-e SSH nemitavanad' "$T/out"; [[ ! -e $T/config ]]
+assert 'Port-e SSH (22)' "$T/out"; [[ ! -e $T/config ]]
 if printf '1\n192.0.2.10\n' | run > "$T/out" 2>&1; then exit 1; fi
 assert 'Voroodi ghat shod' "$T/out"; [[ ! -e $T/config ]]
+# Preflight refuses unusable public IP or overlapping tunnel route.
+if printf '1\n192.0.2.10\n198.51.100.20\n' | MISSING_IP=1 run > "$T/out" 2>&1; then exit 1; fi
+assert 'IP public-e local rooye WAN vojood nadarad' "$T/out"; [[ ! -e $T/config ]]
+if printf '1\n192.0.2.10\n198.51.100.20\n' | ROUTE_CONFLICT=1 run > "$T/out" 2>&1; then exit 1; fi
+assert 'Subnet-e 10.200.0.0/30' "$T/out"; [[ ! -e $T/config ]]
 # Successful start (simulated), then remove.
 printf '1\n192.0.2.10\n198.51.100.20\n\n00443\n\nYES\n' | run > "$T/out" 2>&1
 assert 'NASB BA MOVAFAGHIAT TAMAM SHOD' "$T/out"; assert "ROLE='2'" "$T/config/state"; assert "TCP_PORTS='443'" "$T/config/state"

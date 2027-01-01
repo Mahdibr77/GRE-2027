@@ -24,7 +24,7 @@ pass 'IPv4 and port-list validation'
 grep -q 'set -Eeuo pipefail' "$S" || fail 'strict mode missing'
 grep -q 'multiport --dports' "$S" || fail 'port-scoped forwarding missing'
 awk '/add_rule nat PREROUTING/ && /-j DNAT/ && !/multiport --dports/ { bad=1 } END { exit bad }' "$S" || fail 'unscoped DNAT found'
-grep -q 'contains_port "$TCP_PORTS" "$SSH_PORT"' "$S" || fail 'SSH exclusion validation missing'
+grep -q 'contains_port "$TCP_PORTS" "$port"' "$S" || fail 'SSH exclusion validation missing'
 grep -q 'iptables -w -t "$table" -C' "$S" || fail 'idempotent rule check missing'
 grep -q 'iptables -w -t "$table" -D' "$S" || fail 'targeted rule deletion missing'
 grep -q 'REMOTE_PUBLIC_IP" -d "$LOCAL_PUBLIC_IP" -p 47' "$S" || fail 'GRE peer restriction missing'
@@ -52,7 +52,33 @@ done
 if decimal 9999999999999999 576 9000; then fail 'overflow accepted'; fi
 pass 'canonical numeric inputs, duplicate rejection and overflow protection'
 
+# Exercise the actual route overlap parser using mocked ip output only.
+(
+  ip(){ printf '%s\n' '[{"dst":"default"},{"dst":"192.0.2.0/24"}]'; }
+  tunnel_route_free
+  ip(){ printf '%s\n' '[{"dst":"10.0.0.0/8"}]'; }
+  if tunnel_route_free; then fail 'overlapping route accepted'; fi
+  ip(){ printf '%s\n' '[{"dst":"10.200.0.2"}]'; }
+  if tunnel_route_free; then fail 'overlapping host route accepted'; fi
+)
+pass 'route overlap parser'
+# README commands and preview must stay synchronized.
+python3 - "$ROOT" <<'PY_DOC'
+from pathlib import Path
+import re,sys
+root=Path(sys.argv[1])
+a=(root/'README.md').read_text()
+b=(root/'README.en.md').read_text()
+for s in (a,b):
+    assert s.count('<div ')==s.count('</div>')
+    for op in ('install','update','remove'):
+        assert sum(line.endswith(f'--{op}\'') and line.startswith('sudo bash -c ') for line in s.splitlines())==1
+assert re.findall(r'```(?:bash|text)\n.*?\n```',a,re.S)==re.findall(r'```(?:bash|text)\n.*?\n```',b,re.S)
+print('PASS: both README command sets match')
+PY_DOC
+
 # Assert output visually and behaviorally using an isolated mock host.
 bash "$ROOT/tests/test-installer.sh"
+bash "$ROOT/tests/test-management.sh"
 
 printf "All GRE 2027 tests passed.\n"

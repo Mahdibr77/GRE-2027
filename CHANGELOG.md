@@ -1,5 +1,14 @@
 # GRE 2027 - Changelog
 
+## 2027.01.02.1 - Update, check va repair
+- Update-e atomic file-e ejra ba hefz-e config va tunnel; backup va rollback-e version-e ghabli.
+- Health check-e service, WAN, GRE endpoint, route, firewall, ICMP va TCP.
+- Repair-e config ba taeed REPAIR, bedoon flush firewall.
+- Barresi-e IP public-e local, tadakhol-e subnet va SSH daemon/listener ports.
+- Hazf-e rule-haye tekrari az ledger va bazgardani dar khata-ye sabt rule.
+- README FA/EN: dastoorhaye yek-khati nasb, update va hazf.
+- Mock tests baraye update, rollback, khata-ye download, check va repair.
+
 ## Installer refresh va bug fix
 - Menu: 1 Server Kharaj, 2 Server Iran, 0 Khorooj. Role-haye config-e ghabli taghir nakardand.
 - Banner-e morattab, progress-e 7 marhale, kholase va 4 marhale-ye ejra.
