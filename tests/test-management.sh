@@ -35,7 +35,7 @@ source "$ROOT/gre.sh"
 DIR=$T/config; STATE=$DIR/state; RULES=$DIR/rules
 SYSCTL_FILE=$T/sysctl; UNIT=$T/unit; BIN=$T/bin; LOCK=$T/lock
 root(){ :; }
-need(){ :; }
+need(){ if [[ $1 == curl && ${NO_CURL:-0} == 1 ]]; then die "curl missing"; fi; }
 load_state(){ source "$STATE"; }
 wan_for(){ if [[ $1 == "$REMOTE_TUN_IP" ]]; then echo "$TUN"; else echo eth0; fi; }
 has_ipv4(){ :; }
@@ -47,7 +47,7 @@ ip(){
   local IFS=' '
   case "$*" in
     'tunnel show gre2027') echo "gre2027: gre/ip remote $REMOTE_PUBLIC_IP local $LOCAL_PUBLIC_IP ttl 255";;
-    'link show dev gre2027') return 0;;
+    'link show dev gre2027'|'-s link show dev gre2027') return 0;;
     '-j link show dev gre2027') if [[ ${BAD_MTU:-0} == 0 ]]; then echo '[{"flags":["UP"],"mtu":1400}]'; else echo '[{"flags":["UP"],"mtu":1300}]'; fi;;
     *) echo "unexpected ip change: $*" >> "$T/mutations"; return 1;;
   esac
@@ -67,7 +67,16 @@ systemctl(){
   esac
 }
 sysctl(){ echo 1; }
-ping(){ [[ ${NO_PING:-0} == 0 ]]; }
+ping(){
+  if [[ ${NO_PING:-0} != 0 ]]; then
+    echo '5 packets transmitted, 0 received, 100% packet loss, time 4010ms'
+    return 1
+  elif [[ ${PARTIAL_PING:-0} == 1 ]]; then
+    echo '5 packets transmitted, 3 received, 40% packet loss, time 4010ms'
+  else
+    echo '5 packets transmitted, 5 received, 0% packet loss, time 4010ms'
+  fi
+}
 python3(){
   if [[ $2 == *'socket.SO_BINDTODEVICE'* ]]; then
     [[ $3 == "${EXPECT_TARGET:-10.200.0.1}" && $4 == 443 && $5 == "${EXPECT_DEV:-}" && ${NO_TCP:-0} == 0 ]]
@@ -88,6 +97,7 @@ case "$1" in
   self-update) update_config "$BIN";;
   rollback) rollback_config;;
   check) check_config;;
+  status) status;;
   repair) repair_config;;
 esac
 RUN
@@ -98,7 +108,7 @@ printf 'NO\n' | MARKER=1 run self-update > "$T/out" 2>&1
 # Cancel leaves the old binary, configuration and network untouched.
 printf 'NO\n' | run update > "$T/out" 2>&1
 cmp "$T/bin" "$T/original"; [[ ! -e $T/config/previous.sh ]]
-printf 'UPDATE\n' | run update > "$T/out" 2>&1
+printf 'UPDATE\n' | NO_CURL=1 run update > "$T/out" 2>&1
 cmp "$T/bin" "$ROOT/gre.sh"; cmp "$T/config/previous.sh" "$T/original"
 cmp "$T/config/state" "$T/state-before"; cmp "$T/config/rules" "$T/rules-before"
 [[ ! -e $T/mutations ]]
@@ -114,6 +124,16 @@ if BAD_DOWNLOAD=1 run self-update > "$T/out" 2>&1; then exit 1; fi
 cmp "$T/bin" "$T/original"; cmp "$T/config/state" "$T/state-before"
 printf 'UPDATE\n' | run self-update > "$T/out" 2>&1
 cmp "$T/bin" "$ROOT/gre.sh"; [[ ! -e $T/mutations ]]
+# Read-only status reports successful, degraded and unconfirmed peer tests.
+run status > "$T/out" 2>&1
+grep -Fq 'CONNECTED (0% packet loss)' "$T/out"
+rc=0; PARTIAL_PING=1 run status > "$T/out" 2>&1 || rc=$?
+[[ $rc == 2 ]]; grep -Fq 'DEGRADED (40% packet loss)' "$T/out"
+rc=0; NO_PING=1 run status > "$T/out" 2>&1 || rc=$?
+[[ $rc == 2 ]]; grep -Fq 'NOT CONFIRMED' "$T/out"
+rc=0; BAD_MTU=1 run status > "$T/out" 2>&1 || rc=$?
+[[ $rc == 1 ]]; grep -Fq 'DOWN / CONFIG MISMATCH' "$T/out"
+[[ ! -e $T/mutations ]]
 # Diagnostic success, ambiguous ICMP and real local/rule/TCP failures.
 run check > "$T/out" 2>&1
 grep -Fq 'check-haye mojood movafagh' "$T/out"

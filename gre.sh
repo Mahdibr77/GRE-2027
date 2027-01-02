@@ -4,8 +4,8 @@ set -Eeuo pipefail
 IFS=$'\n\t'
 
 APP=GRE-2027
-VERSION=2027.01.02.2
-DOWNLOAD_URL=https://raw.githubusercontent.com/Mahdibr77/GRE-2027/main/gre.sh
+VERSION=2027.01.02.3
+DOWNLOAD_URL=https://github.com/Mahdibr77/GRE-2027/releases/latest/download/gre.sh
 # ROLE values in saved configs must remain stable: 1=Iran, 2=Kharej.
 TUN=gre2027
 DIR=/etc/gre-2027
@@ -411,7 +411,8 @@ EOF_UNIT
   row 'Vaziyat' 'tunnel-e local faal'
   rule
   info 'Ghadam-e baad: nasb rooye server-e digar ba tanzimat-e motabegh.'
-  info 'Test-e ertebat-e do server hanooz lazem ast.'
+  info 'Test-e ertebat-e do server (momken ast peer hanooz nasb nashode bashad):'
+  peer_probe || true
   info 'Modiriat: sudo gre-2027 --status | --check | --update | --remove'
 }
 rollback_install(){
@@ -436,21 +437,66 @@ rollback_install(){
   exit "$rc"
 }
 
+# Read-only end-to-end GRE probe. No Internet download or configuration changes.
+# Exit 0 = all replies received; 2 = degraded or not confirmed.
+peer_probe(){
+  local output rc=0 loss
+  if ! command -v ping >/dev/null 2>&1; then
+    warn 'GRE peer: UNKNOWN (iputils-ping nasb nist).'
+    return 2
+  fi
+  output="$(LC_ALL=C ping -n -q -I "$TUN" -c 5 -W 2 "$REMOTE_TUN_IP" 2>&1)" || rc=$?
+  printf '%s\n' "$output"
+  loss="$(awk -F, '/packet loss/ {for(i=1;i<=NF;i++) if($i ~ /% packet loss/){gsub(/^[[:space:]]+|% packet loss.*/, "", $i); print $i; exit}}' <<< "$output")"
+  if [[ $rc == 0 && $loss == 0 ]]; then
+    ok 'GRE peer: CONNECTED (0% packet loss).'
+    return 0
+  fi
+  if [[ $rc == 0 && -n $loss ]]; then
+    warn "GRE peer: DEGRADED ($loss% packet loss)."
+  else
+    warn 'GRE peer: NOT CONFIRMED (timeout, ICMP filter ya peer unavailable).'
+  fi
+  return 2
+}
 status(){
   root; banner
-  if ip link show "$TUN" >/dev/null 2>&1; then ip -details link show "$TUN"; ip -4 addr show dev "$TUN"; ip -s link show "$TUN"; else warn 'GRE interface faal nist.'; fi
-  if [[ -f $STATE ]]; then
-    load_state
-    rule
-    row "Version" "$VERSION"
-    row "Noe server" "$(role_name)"
-    row "IP public-e peer" "$REMOTE_PUBLIC_IP"
-    row "Port-haye TCP" "${TCP_PORTS:-nadard}"
-    row "Port-haye UDP" "${UDP_PORTS:-nadard}"
-    if systemctl is-active --quiet gre-2027.service; then ok "Service faal ast."; else warn "Service faal nist."; fi
-    rule
-  else warn 'File-e vaziyat-e nasb peyda nashod.'; fi
-  sysctl net.ipv4.ip_forward
+  for c in ip systemctl python3 awk stat; do need "$c"; done
+  if [[ ! -f $STATE ]]; then
+    warn 'NOT INSTALLED: GRE 2027 config peyda nashod.'
+    if ip link show dev vatan-m2 >/dev/null 2>&1; then
+      warn 'Legacy vatan-m2 interface mojood ast; GRE 2027 an ra modiriat nemikonad.'
+    fi
+    return 1
+  fi
+  load_state
+  local problems=0
+  rule
+  row 'Version' "$VERSION"
+  row 'Noe server' "$(role_name)"
+  row 'IP public-e local' "$LOCAL_PUBLIC_IP"
+  row 'IP public-e peer' "$REMOTE_PUBLIC_IP"
+  row 'IP GRE local' "$LOCAL_TUN_IP/30"
+  row 'IP GRE peer' "$REMOTE_TUN_IP"
+  row 'Port-haye TCP' "${TCP_PORTS:-nadard}"
+  row 'Port-haye UDP' "${UDP_PORTS:-nadard}"
+  row 'MTU config' "$MTU"
+  if systemctl is-active --quiet gre-2027.service; then ok 'Service: ACTIVE'; else warn 'Service: INACTIVE'; problems=1; fi
+  if systemctl is-enabled --quiet gre-2027.service; then ok 'Auto-start: ENABLED'; else warn 'Auto-start: DISABLED'; problems=1; fi
+  if matches_tunnel && has_tunnel_address &&
+    ip -j link show dev "$TUN" | python3 -c 'import json,sys; a=json.load(sys.stdin)[0]; sys.exit(not ("UP" in a["flags"] and a["mtu"]==int(sys.argv[1])))' "$MTU"; then
+    ok 'Local GRE: UP (endpoints, IP va MTU sahih).'
+    ip -s link show dev "$TUN" || true
+  else
+    warn 'Local GRE: DOWN / CONFIG MISMATCH.'
+    return 1
+  fi
+  rule
+  local rc=0
+  peer_probe || rc=$?
+  info 'Test-e GRE be mani-e test-e kamel-e service TCP/UDP nist. Baraye check: gre-2027 --check'
+  ((problems == 0)) || return 1
+  return "$rc"
 }
 check_config(){
   root
@@ -574,12 +620,13 @@ swap_binary(){
 }
 update_config(){
   root
-  for c in bash curl flock stat install mktemp cmp mv; do need "$c"; done
+  for c in bash flock stat install mktemp cmp mv; do need "$c"; done
   exec 9>"$LOCK"; flock -n 9 || die 'Yek amaliat-e digar dar hale ejra ast.'
   check_installed
   local source_file="${1:-$0}" downloaded='' confirm candidate_version
   # Calling the installed command downloads main; a freshly downloaded script can update itself.
   if [[ $source_file -ef $BIN ]]; then
+    need curl
     downloaded="$(mktemp)"
     UPDATE_DOWNLOAD="$downloaded"
     trap 'rm -f -- "${UPDATE_DOWNLOAD:-}"' EXIT

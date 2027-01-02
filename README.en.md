@@ -25,6 +25,37 @@ One-command installation · Guided Finglish installer · Port-scoped forwarding
 ---
 
 
+## Offline installation and tunnel status
+
+Download `gre.sh` and `SHA256SUMS` from the [Releases page](https://github.com/Mahdibr77/GRE-2027/releases/latest) on a connected device. `GRE-2027-offline.tar.gz` also contains the script and both guides. Keep the release files together for checksum verification (download the archive too to verify all entries). Transfer them to the servers with SCP/SFTP or the provider console.
+
+Run the reviewed local file without GitHub, curl or apt access. Preinstalled prerequisites: Bash, iproute2, iptables, procps, Python 3, systemd, util-linux and standard system utilities; iputils-ping is needed for the ping probe. If tools are missing, transfer packages and dependencies matching the Ubuntu version and architecture separately.
+
+Install on Kharej first, then Iran (menu options 1 and 2). The independent examples below cover installation, status, full check, local update and removal. **Only run removal when you intend to delete the tunnel.**
+
+```bash
+sha256sum --ignore-missing -c SHA256SUMS
+sudo bash gre.sh --install
+```
+
+```bash
+sudo gre-2027 --status
+sudo gre-2027 --check
+```
+
+```bash
+sudo bash gre.sh --update
+```
+
+```bash
+sudo gre-2027 --remove
+```
+
+
+Status reports service state, reboot persistence, addresses, MTU, interface counters and a five-packet GRE peer probe. CONNECTED means five replies and zero loss, DEGRADED means packet loss, and NOT CONFIRMED may mean ICMP filtering or an unreachable peer. These checks do not replace TCP/UDP application tests.
+
+If using the old `vatan-m2` script, inspect legacy rules using the recovery console before migrating; do not run both tunnel managers alongside each other. Offline installation does not eliminate the transport requirement: IP protocol 47 must still pass between peers.
+
 ## Quick start
 
 Run this command on **Server Kharej (foreign server)** first, then on **Server Iran**. It downloads the installer from `main` and deletes the temporary file when execution finishes.

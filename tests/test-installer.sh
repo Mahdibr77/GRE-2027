@@ -13,6 +13,7 @@ DIR=$T/config; STATE=$DIR/state; RULES=$DIR/rules
 SYSCTL_FILE=$T/sysctl; UNIT=$T/unit; BIN=$T/bin; LOCK=$T/lock
 root(){ :; }
 need(){ :; }
+peer_probe(){ return 2; }
 wan_for(){ echo eth0; }
 has_ipv4(){ [[ ${MISSING_IP:-0} != 1 ]]; }
 tunnel_route_free(){ [[ ${ROUTE_CONFLICT:-0} != 1 ]]; }

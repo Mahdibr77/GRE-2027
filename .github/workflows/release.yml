@@ -1,0 +1,52 @@
+name: GRE 2027 release
+on:
+  push:
+    branches: [main]
+    paths:
+      - gre.sh
+      - .github/workflows/release.yml
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: gre-2027-release
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download exact source revision
+        run: |
+          curl -fsSL "https://api.github.com/repos/${GITHUB_REPOSITORY}/tarball/${GITHUB_SHA}" -o source.tar.gz
+          mkdir source
+          tar -xzf source.tar.gz -C source --strip-components=1
+      - name: Run all safety and behavior tests
+        working-directory: source
+        run: |
+          bash -n gre.sh
+          bash tests/test-gre.sh
+      - name: Package and publish tested version
+        working-directory: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          version="$(awk -F= '/^VERSION=[0-9]+([.][0-9]+)+$/ {print $2}' gre.sh)"
+          [[ "$version" =~ ^[0-9]+(\.[0-9]+)+$ ]]
+          tag="v$version"
+          if gh release view "$tag" --repo "$GH_REPO" >/dev/null 2>&1; then
+            echo "Release $tag already exists; assets will not be overwritten."
+            exit 0
+          fi
+          mkdir -p dist
+          cp gre.sh dist/
+          tar -czf dist/GRE-2027-offline.tar.gz gre.sh README.md README.en.md CHANGELOG.md
+          (cd dist && sha256sum gre.sh GRE-2027-offline.tar.gz > SHA256SUMS && sha256sum -c SHA256SUMS)
+          awk -v heading="## $version" '
+            index($0,heading)==1 {show=1; next}
+            show && /^## / {exit}
+            show {print}
+          ' CHANGELOG.md > dist/notes.md
+          gh release create "$tag" --repo "$GH_REPO" --target "$GITHUB_SHA" --title "GRE 2027 $version" --notes-file dist/notes.md dist/gre.sh dist/GRE-2027-offline.tar.gz dist/SHA256SUMS

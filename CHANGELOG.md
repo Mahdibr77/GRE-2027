@@ -1,5 +1,13 @@
 # GRE 2027 - Changelog
 
+## 2027.01.02.3 - Offline release and tunnel status
+- Release package with a standalone script, bilingual guides and SHA-256 checksums.
+- Offline install and binary-only offline update without requiring curl.
+- Read-only status with local configuration, service, boot persistence, counters and five-packet peer test.
+- Distinguish connected, degraded and unconfirmed ICMP; do not treat an UP interface as proof of connectivity.
+- Installed online update uses the latest published Release asset.
+- Release workflow runs safety and mocked behavior tests before publishing.
+
 ## 2027.01.02.2
 - Read update metadata without executing the downloaded script before confirmation.
 - Match the GRE type and both endpoints before changing or deleting an existing interface.
